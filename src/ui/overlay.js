@@ -104,8 +104,8 @@ function player() {
       st.video && (!st.quality || !st.subs.length) && el('p', { className: 'hint' }, `${[!st.subs.length && 'Subtitles', !st.quality && 'quality'].filter(Boolean).join(' and ').replace(/^q/, 'Q')}: use the player's own button. This player does not let the browser change ${!st.quality && !st.subs.length ? 'them' : 'it'}.`))));
 }
 
-async function control() {
-  const m = await call('metrics'); if (kind !== 'control') return;
+async function control(now) {
+  const m = now || await call('metrics'); if (kind !== 'control') return;
   const s = D.settings, first = !box.querySelector('.ctl');
   if (first) {
     const range = (id, label, max, step, fmt) => { const v = el('span', { className: 'val' }, fmt(s[id])); return el('div', { className: 'row', style: 'display:block' }, el('div', { style: 'display:flex;justify-content:space-between' }, label, v), el('input', { type: 'range', min: 0, max, step, value: s[id], ariaLabel: label, oninput: (e) => { v.textContent = fmt(+e.target.value); }, onchange: (e) => set({ [id]: +e.target.value }) })); };
@@ -121,7 +121,7 @@ async function control() {
   q('ram').textContent = mb(m.ram); q('ramm').style.width = Math.min(100, (m.ram / (s.ramLimit || m.total)) * 100) + '%';
   q('cpu').textContent = m.cpu + '%'; q('cpum').style.width = Math.min(100, m.cpu) + '%';
   q('zz').textContent = m.sleeping ? `${m.sleeping} tabs asleep, using no memory` : '';
-  q('hot').replaceChildren(...m.tabs.map((t) => el('div', {}, fav({ ...t, url: t.title }), el('span', { className: 't' }, t.title), el('em', {}, `${mb(t.ram)}  ${t.cpu}%`), el('button', { title: t.active ? 'Close tab' : 'Put to sleep', ariaLabel: t.active ? 'Close tab' : 'Put to sleep', html: icon(t.active ? 'stop' : 'moon', 15), onclick: () => call('kill', t.id).then(control) }))));
+  q('hot').replaceChildren(...m.tabs.map((t) => el('div', {}, fav({ ...t, url: t.title }), el('span', { className: 't' }, t.title), el('em', {}, `${mb(t.ram)}  ${t.cpu}%`), el('button', { title: t.active ? 'Close tab' : 'Put to sleep', ariaLabel: t.active ? 'Close tab' : 'Put to sleep', html: icon(t.active ? 'stop' : 'moon', 15), onclick: () => call('kill', t.id).then(() => control()) }))));
 }
 
 function extensions() {
@@ -135,6 +135,57 @@ function extensions() {
       small('trash', `Remove ${name(x)}`, () => call('extRemove', x.id)),
       x.button && small('pin', x.pinned ? `Unpin ${name(x)}` : `Pin ${name(x)}`, async () => { D.extensions = await call('extPin', x.id); extensions(); }, x.pinned)))),
     el('div', { className: 'ends' }, el('button', { className: 'btn', onclick: () => call('show', 'extensions') }, 'Manage extensions'))));
+}
+
+// ---- the tabs of a workspace, while the mouse is on its button
+async function tabs() {
+  const ws = D.ws, l = await call('wsTabs', ws.id); if (kind !== 'tabs' || D.ws.id !== ws.id) return;
+  box.replaceChildren(el('div', { className: 'pad' }, el('h2', {}, ws.name), l.length ? el('p', {}, `${l.length} ${l.length === 1 ? 'tab' : 'tabs'}. Right-click its button to close them all.`) : el('p', {}, 'No tabs open here.'),
+    l.length > 0 && el('div', { className: 'cards' }, l.map((t) => el('div', { className: `card${t.on ? ' on' : ''}` },
+      el('button', { title: t.title, onclick: () => call('select', t.id) }, el('span', { className: 'shot' }, t.pic ? el('img', { src: t.pic, alt: '' }) : fav(t)), el('span', { className: 'cap' }, fav(t), el('span', {}, t.title))),
+      el('button', { className: 'x', title: 'Close tab', ariaLabel: `Close ${t.title}`, html: icon('stop', 13), onclick: async () => { await call('close', t.id); setTimeout(() => kind === 'tabs' && tabs(), 150); } }))))));
+}
+document.documentElement.addEventListener('pointerenter', () => { if (kind === 'tabs') call('peekKeep'); });
+document.documentElement.addEventListener('pointerleave', () => { if (kind === 'tabs') call('peekEnd'); });
+
+// ---- split view: a small map of the pages, and what else could be there
+function split(s = D.split) {
+  if (kind !== 'split') return;
+  const run = async (c, a) => split(await call(c, a)), many = s.cells.length > 1, map = el('div', { className: 'map', style: `aspect-ratio:${Math.max(1, Math.min(2.4, s.wide))}` });
+  s.cells.forEach((c, i) => {
+    const n = el('div', { className: c.on ? 'on' : '', style: `left:${c.x * 100}%;top:${c.y * 100}%;width:${c.w * 100}%;height:${c.h * 100}%` },
+      el('div', { className: 'cell', tabIndex: many ? 0 : -1, title: c.title, ariaLabel: `${c.title}, place ${i + 1}${many ? '. Arrow keys move it.' : ''}` }, fav(c), el('span', { className: 't' }, c.title), many && el('button', { title: 'Take out', ariaLabel: `Take out ${c.title}`, html: icon('stop', 13), onclick: () => run('splitDrop', c.id) })));
+    n.dataset.id = c.id; const under = (e) => { const x = document.elementFromPoint(e.clientX, e.clientY)?.closest('.map>div'); return x && x !== n ? x : null; };
+    const mark = (x) => map.querySelectorAll('.to').forEach((o) => o !== x && o.classList.remove('to'));
+    n.onpointerdown = (e) => { if (!many || e.button || e.target.closest('button')) return; n.setPointerCapture(e.pointerId); n.classList.add('up'); };
+    n.onpointermove = (e) => { if (!n.classList.contains('up')) return; const x = under(e); mark(x); x?.classList.add('to'); };
+    n.onpointerup = (e) => { if (!n.classList.contains('up')) return; const x = under(e); if (x) run('arrange', { swap: [c.id, +x.dataset.id] }); };
+    n.onlostpointercapture = () => { n.classList.remove('up'); mark(null); };
+    n.onkeydown = async (e) => { const o = s.cells[i + ({ ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key] || 0)]; if (!many || !o || o === c) return; e.preventDefault(); await run('arrange', { swap: [c.id, o.id] }); box.querySelector(`.map>[data-id="${c.id}"] .cell`)?.focus(); };
+    map.append(n);
+  });
+  box.replaceChildren(el('div', { className: 'pad' }, el('h2', {}, 'Split view'), el('p', {}, many ? 'Drag a page onto another to swap them. On the screen, drag the edges between pages to resize.' : 'Add a page to see it next to this one, up to six at once.'), map,
+    many && el('div', { className: 'seg' }, [['cols', 'Side by side'], ['rows', 'Stacked'], ['grid', 'Grid'], ['main', 'One large']].map(([k, t]) => el('button', { className: s.layout === k ? 'on' : '', ariaPressed: String(s.layout === k), onclick: () => run('arrange', { layout: k }) }, t))),
+    el('h3', {}, s.room ? 'Add a page' : 'Six pages is the most. Take one out to add another.'),
+    s.room && el('div', { className: 'add' }, s.others.map((t) => el('button', { title: t.title, onclick: () => run('splitAdd', t.id) }, fav(t), el('span', { className: 't' }, t.title), el('span', { html: icon('plus', 15), style: 'display:grid' }))), el('button', { onclick: () => run('splitAdd') }, el('span', { html: icon('plus', 16), style: 'display:grid' }), el('span', { className: 't' }, 'New tab'))),
+    many && el('div', { className: 'row2' }, el('button', { className: 'btn', onclick: () => run('arrange', { even: true }) }, 'Even sizes'), el('button', { className: 'btn', onclick: () => call('split').then(() => call('hideOverlay')) }, 'Leave split view'))));
+}
+
+// ---- screen recorder
+const R = { id: 'tab', sound: true, mic: false, fps: 30 };
+async function record() {
+  R.id = 'tab';
+  const draw = (list) => {
+    const top = box.querySelector('.pickrec')?.scrollTop || 0;
+    const card = (id, title, pic) => el('div', { className: `card whole${R.id === id ? ' on' : ''}` }, el('button', { title, ariaPressed: String(R.id === id), onclick: () => { R.id = id; draw(list); } }, el('span', { className: 'shot' }, pic), el('span', { className: 'cap' }, el('span', {}, title))));
+    box.replaceChildren(el('div', { className: 'pad' }, el('h2', {}, 'Record the screen'), el('p', {}, 'Choose what to record. Videos are saved in your Videos folder, under VORTAX.'),
+      el('div', { className: 'cards pickrec' }, card('tab', 'This tab', fav(D.tab)), (list || []).map((s) => card(s.id, s.name, el('img', { src: s.pic, alt: '' })))), !list && el('p', { className: 'hint' }, 'Looking for screens and windows...'),
+      el('div', { className: 'rows' }, row('Sound', R.id === 'tab' ? 'What this tab plays' : 'Everything this computer plays', toggle(R.sound, (v) => { R.sound = v; })), row('Microphone', 'Adds your voice', toggle(R.mic, (v) => { R.mic = v; })),
+        row('Smoothness', '60 is best for games and video, with larger files', el('select', { onchange: (e) => { R.fps = +e.target.value; } }, [30, 60].map((n) => el('option', { value: n, selected: R.fps === n }, `${n} a second`))))),
+      el('button', { className: 'btn main wide', onclick: () => call('recStart', { ...R }) }, 'Start recording')));
+    box.querySelector('.pickrec').scrollTop = top;
+  };
+  draw(null); const l = await call('recSources').catch(() => []); if (kind === 'record') draw(l);
 }
 
 function ask() {
@@ -151,7 +202,11 @@ function ask() {
 }
 document.addEventListener('mousedown', (e) => { if (kind === 'ask' && !box.contains(e.target)) call('asked', false); });
 
-new ResizeObserver(() => { if (kind) call('overlaySize', box.offsetHeight); }).observe(box);
+// The box never grows past this view, so its content says how tall the view should be.
+// Measured without the scrollbar, which would make pictures narrower and lower and so keep itself.
+const fit = () => { if (!kind || kind === 'ask') return; box.style.overflow = 'hidden'; const h = box.scrollHeight; box.style.overflow = ''; call('overlaySize', h + 3); };
+new ResizeObserver(fit).observe(box); new MutationObserver(fit).observe(box, { childList: true, subtree: true });
+const wait = (title) => box.replaceChildren(el('div', { className: 'pad' }, el('h2', {}, title), el('p', {}, 'One moment...')));
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (kind === 'ask') call('asked', false); else call('hideOverlay'); } });
 vx.on(async (name, d) => {
   if (name === 'show') {
@@ -161,12 +216,15 @@ vx.on(async (name, d) => {
     if (kind === 'ask') ask();
     if (kind === 'suggest') suggest(d);
     if (kind === 'shield') { box.replaceChildren(); shield(); }
-    if (kind === 'youtube') { D.state = await call('yt', { name: 'state' }); youtube(); }
+    if (kind === 'youtube') { wait('YouTube tools'); const st = await call('yt', { name: 'state' }); if (kind !== 'youtube') return; D.state = st; youtube(); }
     if (kind === 'extensions') extensions();
-    if (kind === 'player') { box.replaceChildren(); D.state = await call('player', { name: 'state' }); player(); }
-    if (kind === 'control') { box.replaceChildren(); await control(); timer = setInterval(control, 1500); }
+    if (kind === 'player') { wait('Player tools'); const st = await call('player', { name: 'state' }); if (kind !== 'player') return; D.state = st; player(); }
+    if (kind === 'control') { box.replaceChildren(); control(d.metrics); timer = setInterval(control, 1500); }
+    if (kind === 'tabs') { if (!same) box.replaceChildren(); tabs(); }
+    if (kind === 'split') split();
+    if (kind === 'record') record();
     if (!same) { box.classList.remove('in'); void box.offsetWidth; box.classList.add('in'); }
-    call('overlaySize', box.offsetHeight);
+    fit();
   }
   if (name === 'sel') box.querySelectorAll('.sug button').forEach((b, i) => { b.classList.toggle('on', i === d); });
   if (name === 'net' && kind === 'shield') { D.net = d; shield(); }

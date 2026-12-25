@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const yt = require('./youtube.js');
 const player = require('./player.js');
 const { hostOf } = require('./blocker.js');
+const tiles = require('./split.js');
 
 const SIDEBAR = 56, GAP = 8, PANEL = 420, PANEL_MIN = 280, PAGE_MIN = 320;
 const PRELOAD = path.join(__dirname, 'dist');
@@ -24,7 +25,7 @@ class Win {
     this.ses = priv ? ctx.privateSession() : ctx.session;
     this.tabs = [];
     this.active = null;
-    this.split = null;
+    this.split = null; // { ids, layout, ...sizes }: shown whenever one of its pages is the active one
     this.ws = ctx.settings.workspaces[0].id;
     this.lastInWs = {};
     this.closed = [];
@@ -41,7 +42,7 @@ class Win {
       webPreferences: { preload: path.join(PRELOAD, 'ui.js'), session: this.ses, sandbox: true, contextIsolation: true, autoplayPolicy: 'no-user-gesture-required' },
     });
     if (b.maximized) this.bw.maximize();
-    this.overlay = new WebContentsView({ webPreferences: { preload: path.join(PRELOAD, 'ui.js'), session: this.ses, sandbox: true } });
+    this.overlay = new WebContentsView({ webPreferences: { preload: path.join(PRELOAD, 'ui.js'), session: this.ses, sandbox: true, focusOnNavigation: false } });
     this.overlay.setBackgroundColor('#00000000');
     this.overlay.setVisible(false);
     this.bw.contentView.addChildView(this.overlay);
@@ -56,7 +57,7 @@ class Win {
       wc.setWindowOpenHandler(() => ({ action: 'deny' }));
       wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     }
-    this.overlay.webContents.on('blur', () => { if (this.overlayKind !== 'suggest' && !this.asking) this.hideOverlay(); });
+    this.overlay.webContents.on('blur', () => { if (this.overlayKind && this.overlayKind !== 'suggest' && !this.asking) { this.blurred = { kind: this.overlayKind, at: Date.now() }; this.hideOverlay(); } });
     this.bw.on('resize', () => { if (this.asking) this.fitAsk(); else this.hideOverlay(); this.layout(); });
     this.bw.on('focus', () => { ctx.last = this; if (this.asking) this.overlay.webContents.focus(); });
     this.bw.on('leave-full-screen', () => { const t = this.fsTab; if (t) { this.fsTab = null; t.view?.webContents.executeJavaScript('document.exitFullscreen?.()').catch(() => {}); } this.layout(); });
@@ -64,11 +65,11 @@ class Win {
     this.bw.on('close', () => { if (!this.gone) { ctx.beforeClose(this); this.dispose(); } });
     this.bw.on('closed', () => ctx.closed(this));
     // shortcut: right after start the engine now and then swaps which page is visible by itself; this puts it back. Drop it once an Electron update stops that.
-    this.recheck = setInterval(() => { if (this.current?.view?.getVisible() === false) this.layout(); }, 1000);
+    this.recheck = setInterval(() => { if (this.tabs.some((t) => t.view && this.onScreen(t.id) && !t.view.getVisible())) this.layout(); }, 1000);
   }
 
   dispose() {
-    this.gone = true; clearInterval(this.recheck); this.asking?.(false);
+    this.gone = true; clearInterval(this.recheck); clearTimeout(this.peekTimer); this.asking?.(false);
     for (const b of this.bars) b.done?.(null);
     for (const t of this.tabs) { t.wc = null; t.view?.webContents?.close(); }
     for (const v of this.panels.values()) v.webContents?.close();
@@ -95,17 +96,20 @@ class Win {
     const view = t.view = new WebContentsView(adopt ? { webContents: adopt.webContents, webPreferences: adopt.webPreferences } : { webPreferences: this.prefs() });
     view.setBackgroundColor(/^vortax:/.test(t.url) ? '#0b0a14' : '#ffffff');
     view.setBorderRadius(10);
-    view.setVisible(false);
+    view.setVisible(false); if (this.area) view.setBounds(this.area);
     this.bw.contentView.addChildView(view, 0);
     const wc = view.webContents;
     t.wc = wc; wc.vxTab = t; wc.vxWin = this;
     this.wire(wc, t);
-    if (!this.priv) ctx.extensions?.addTab(wc, this.bw);
+    if (!this.priv && ctx.extensions) { // the library makes every tab it is given the active one; a tab opened behind must stay there
+      this.adding = true; try { ctx.extensions.addTab(wc, this.bw); } finally { this.adding = false; }
+      if (this.wc && this.wc !== wc) ctx.extensions.selectTab(this.wc);
+    }
     return wc;
   }
 
   prefs() {
-    return { preload: path.join(PRELOAD, 'tab.js'), session: this.ses, sandbox: true, contextIsolation: true, nodeIntegrationInSubFrames: true, plugins: true, spellcheck: true };
+    return { preload: path.join(PRELOAD, 'tab.js'), session: this.ses, sandbox: true, contextIsolation: true, nodeIntegrationInSubFrames: true, plugins: true, spellcheck: true, focusOnNavigation: false }; // a page that loads must not take the keyboard from the address bar
   }
 
   wake(t) {
@@ -115,7 +119,7 @@ class Win {
   }
 
   sleep(t) {
-    if (!t.view || t.id === this.active || t.id === this.split || t.audible || t.capturing) return false;
+    if (!t.view || this.onScreen(t.id) || t.audible || t.capturing) return false;
     const wc = t.view.webContents;
     t.nav = { entries: wc.navigationHistory.getAllEntries(), index: wc.navigationHistory.getActiveIndex() };
     t.sleeping = true; t.loading = false;
@@ -130,16 +134,13 @@ class Win {
     const t = this.tab(id);
     if (!t) return;
     if (id !== this.active && this.ctx.settings.yt.autoPip) for (const [x, fn] of [[this.current, 'away'], [t, 'home']]) if (x?.view && yt.isYouTube(x.url)) x.view.webContents.executeJavaScript(`window.__vtx?.${fn}()`, true).catch(() => {});
-    if (this.split && id !== this.split && id !== this.active) this.split = null;
-    if (id === this.split) this.split = this.active;
-    t.sleeping = false;
-    this.wake(t);
     this.active = id; t.used = Date.now();
+    for (const x of this.tabs) if (this.onScreen(x.id)) { x.sleeping = false; this.wake(x); }
     this.ws = t.ws; this.lastInWs[t.ws] = id;
     this.hideOverlay();
     this.layout();
     if (!this.priv) this.ctx.extensions?.selectTab(t.view.webContents);
-    if (t.url === NEWTAB) { this.bw.webContents.focus(); this.send('focus-address'); } else t.view.webContents.focus();
+    if (t.url === NEWTAB) this.address(); else t.view.webContents.focus();
     this.push();
   }
 
@@ -157,15 +158,13 @@ class Win {
     this.bars = this.bars.filter((b) => { if (b.tab !== t.id) return true; b.done?.(null); return false; });
     if (/^https?:/.test(t.url)) { this.closed.push({ url: t.url, title: t.title, ws: t.ws }); if (this.closed.length > 50) this.closed.shift(); }
     if (this.fsTab === t) { this.fsTab = null; this.bw.setFullScreen(false); }
-    if (this.split === t.id) this.split = null;
-    if (this.active === t.id) {
+    const was = this.active; this.dropSplit(t.id);
+    if (this.active !== was) this.select(this.active);
+    else if (was === t.id) {
       this.active = null;
-      if (this.split) { const s = this.split; this.split = null; this.select(s); }
-      else {
-        const rest = this.inWs(t.ws);
-        const next = this.tabs.slice(i).find((x) => x.ws === t.ws) || rest[rest.length - 1];
-        if (next) this.select(next.id); else if (this.tabs.length === 0 && this.ctx.wins.size > 1) { this.bw.close(); return; } else this.open(NEWTAB, { ws: t.ws });
-      }
+      const rest = this.inWs(t.ws);
+      const next = this.tabs.slice(i).find((x) => x.ws === t.ws) || rest[rest.length - 1];
+      if (next) this.select(next.id); else if (this.tabs.length === 0 && this.ctx.wins.size > 1) { this.bw.close(); return; } else this.open(NEWTAB, { ws: t.ws });
     }
     this.layout(); this.push(); this.ctx.saveSession();
   }
@@ -173,6 +172,21 @@ class Win {
   reopen() { const c = this.closed.pop(); if (c) this.open(c.url, { ws: c.ws }); }
   cycle(d) { const l = this.inWs(); const i = l.findIndex((t) => t.id === this.active); if (l.length) this.select(l[(i + d + l.length) % l.length].id); }
   workspace(ws) { this.ws = ws; const id = this.lastInWs[ws]; const t = this.tab(id) || this.inWs(ws)[0]; if (t) this.select(t.id); else this.open(NEWTAB, { ws }); }
+  closeAll(ws) {
+    const l = this.inWs(ws);
+    if (ws === this.ws) this.open(NEWTAB, { ws }); // first, so the window never runs out of tabs and no sleeping one is woken
+    for (const t of l) this.close(t.id);
+  }
+  // What a workspace holds, with a picture of each page that is awake.
+  wsTabs(ws) {
+    return Promise.all(this.inWs(ws).map(async (t, i) => {
+      const o = { id: t.id, title: t.title, url: t.url, favicon: t.favicon, on: t.id === this.lastInWs[ws], pic: '' };
+      if (!t.view || i > 23) return o; // shortcut: pictures for the first 24 tabs, raise it if anyone scrolls that far
+      const img = await Promise.race([t.view.webContents.capturePage(undefined, { stayHidden: true }).catch(() => null), new Promise((r) => { setTimeout(r, 700, null); })]);
+      if (img && !img.isEmpty()) o.pic = `data:image/jpeg;base64,${img.resize({ width: 320 }).toJPEG(72).toString('base64')}`;
+      return o;
+    }));
+  }
   move(id, before) {
     const t = this.tab(id); if (!t) return;
     this.tabs.splice(this.tabs.indexOf(t), 1);
@@ -180,10 +194,42 @@ class Win {
     if (i < 0) this.tabs.push(t); else this.tabs.splice(i, 0, t);
     this.push(); this.ctx.saveSession();
   }
-  toggleSplit(id) {
-    if (this.split) this.split = null;
-    else { const t = this.tab(id) && id !== this.active ? this.tab(id) : this.inWs().filter((x) => x.id !== this.active).sort((a, b) => b.used - a.used)[0]; if (!t) return; t.sleeping = false; this.wake(t); this.split = t.id; }
+
+  // ---- split view -------------------------------------------------------
+  get shared() { return this.split?.ids.includes(this.active) ? this.split : null; }
+  onScreen(id) { return id === this.active || !!this.shared?.ids.includes(id); }
+  toggleSplit() {
+    if (this.shared) { this.split = null; this.layout(); this.push(); return; }
+    const t = this.inWs().filter((x) => x.id !== this.active).sort((a, b) => b.used - a.used)[0]; if (t) this.addSplit(t.id);
+  }
+  addSplit(id) {
+    const t = this.tab(id); if (!t || !this.current || t.ws !== this.current.ws || this.onScreen(id)) return;
+    if (!this.shared) this.split = { ids: [this.active], layout: this.split?.layout || 'cols' };
+    if (this.split.ids.length >= tiles.MAX) return;
+    this.split.ids.push(id); t.used = Date.now(); t.sleeping = false; this.wake(t);
     this.layout(); this.push();
+  }
+  dropSplit(id) {
+    const s = this.split; if (!s?.ids.includes(id)) return;
+    s.ids = s.ids.filter((x) => x !== id);
+    if (this.active === id) { this.active = s.ids[0]; this.lastInWs[this.ws] = this.active; }
+    if (s.ids.length < 2) this.split = null;
+    this.layout(); this.push();
+  }
+  arrange({ layout, swap, grip, at, even }) {
+    const s = this.shared; if (!s) return;
+    if (Object.hasOwn(tiles.LAYOUTS, layout ?? '')) s.layout = layout;
+    if (swap) { const [a, b] = swap.map((x) => s.ids.indexOf(x)); if (a >= 0 && b >= 0) [s.ids[a], s.ids[b]] = [s.ids[b], s.ids[a]]; }
+    if (grip != null) tiles.resize(s, this.area, grip, at);
+    if (even) s.key = null;
+    this.layout(); this.push();
+  }
+  splitInfo() {
+    const s = this.shared, a = this.area, brief = (t) => ({ id: t.id, title: t.title, url: t.url, favicon: t.favicon });
+    const cells = s ? tiles.place(s, a).cells : [a];
+    return { layout: s?.layout, wide: a.width / a.height, room: !s || s.ids.length < tiles.MAX,
+      cells: (s?.ids || [this.active]).map((id, i) => ({ ...brief(this.tab(id)), on: id === this.active, x: (cells[i].x - a.x) / a.width, y: (cells[i].y - a.y) / a.height, w: cells[i].width / a.width, h: cells[i].height / a.height })),
+      others: this.inWs().filter((t) => !this.onScreen(t.id)).map(brief) };
   }
 
   go(input, { newTab = false } = {}) {
@@ -256,7 +302,7 @@ class Win {
     wc.on('zoom-changed', (_e, dir) => this.zoom(dir === 'in' ? 1 : -1, wc));
     wc.on('found-in-page', (_e, r) => this.send('found', { n: r.matches, i: r.activeMatchOrdinal }));
     wc.on('update-target-url', (_e, url) => this.send('hover', url));
-    wc.on('focus', () => { this.hideOverlay(); if (t.id === this.split) { [this.active, this.split] = [this.split, this.active]; t.used = Date.now(); this.layout(); this.push(); } });
+    wc.on('focus', () => { this.hideOverlay(); if (t.id !== this.active && this.onScreen(t.id)) { this.active = this.lastInWs[t.ws] = t.id; t.used = Date.now(); this.layout(); this.push(); if (!this.priv) ctx.extensions?.selectTab(wc); } });
     wc.on('input-event', (_e, i) => { if (i.type === 'mouseDown' || i.type === 'rawKeyDown' || i.type === 'touchStart' || i.type === 'gestureTap') t.gesture = Date.now(); });
     wc.on('context-menu', (_e, p) => this.contextMenu(wc, t, p));
     this.guard(wc);
@@ -298,9 +344,9 @@ class Win {
   }
 
   playIntro() {
-    const s = this.ctx.settings, v = this.intro = new WebContentsView({ webPreferences: { session: this.ses, sandbox: true, autoplayPolicy: 'no-user-gesture-required' } });
+    const s = this.ctx.settings, v = this.intro = new WebContentsView({ webPreferences: { session: this.ses, sandbox: true, autoplayPolicy: 'no-user-gesture-required', focusOnNavigation: false } });
     const fit = () => { const [width, height] = this.bw.getContentSize(); v.setBounds({ x: 0, y: 0, width, height }); };
-    const end = () => { if (!this.intro) return; this.intro = null; this.bw.off('resize', fit); if (this.gone || this.bw.isDestroyed()) return; v.setVisible(false); this.push(); setTimeout(() => { if (this.gone || this.bw.isDestroyed()) return; this.bw.contentView.removeChildView(v); v.webContents.close(); }, 2500); }; // its sound rings out
+    const end = () => { if (!this.intro) return; this.intro = null; this.bw.off('resize', fit); if (this.gone || this.bw.isDestroyed()) return; v.setVisible(false); this.push(); if (this.current?.url === NEWTAB) this.address(); setTimeout(() => { if (this.gone || this.bw.isDestroyed()) return; this.bw.contentView.removeChildView(v); v.webContents.close(); }, 2500); }; // its sound rings out
     v.setBackgroundColor('#00000000'); fit(); this.bw.on('resize', fit); this.bw.contentView.addChildView(v);
     v.webContents.on('page-title-updated', (_e, t) => { if (t === 'done') end(); }); v.webContents.on('render-process-gone', end); setTimeout(end, 7000);
     v.webContents.loadURL(`vortax://intro/?accent=${s.accent}&color=${encodeURIComponent(s.accentColor)}&sounds=${s.sounds ? 1 : 0}&volume=${s.soundVolume}`);
@@ -316,16 +362,12 @@ class Win {
     const rects = full ? [] : this.fitPanels(w), last = rects.at(-1);
     const left = last ? last.x + last.width + GAP : SIDEBAR;
     if (JSON.stringify(rects) !== JSON.stringify(this.panelRects)) { this.panelRects = rects; this.push(); }
+    const s = this.shared, area = this.area = { x: left, y: this.top, width: Math.max(1, w - left - GAP), height: Math.max(1, h - this.top - GAP) }, was = JSON.stringify(this.frame);
+    this.frame = null;
     if (full) put(this.current, { x: 0, y: 0, width: w, height: h });
-    else {
-      const area = { x: left, y: this.top, width: w - left - GAP, height: h - this.top - GAP };
-      const s = this.split && this.tab(this.split);
-      if (s) {
-        const half = (area.width - GAP) / 2;
-        const [a, b] = [this.current, s].sort((x, y) => this.tabs.indexOf(x) - this.tabs.indexOf(y));
-        put(a, { ...area, width: half }); put(b, { ...area, x: area.x + half + GAP, width: half });
-      } else put(this.current, area);
-    }
+    else if (s) { const p = tiles.place(s, area); s.ids.forEach((id, i) => put(this.tab(id), p.cells[i])); this.frame = { grips: p.grips, ring: p.cells[s.ids.indexOf(this.active)] }; }
+    else put(this.current, area);
+    if (JSON.stringify(this.frame) !== was) this.push();
     for (const t of this.tabs) if (t.view && !shown.has(t.id)) t.view.setVisible(false);
     for (const [k, v] of this.panels) { const r = rects.find((x) => x.name === k); v.setVisible(!!r); if (r) v.setBounds({ x: r.x, y: this.top, width: r.width, height: Math.max(0, h - this.top - GAP) }); }
   }
@@ -388,20 +430,25 @@ class Win {
   }
   fitAsk() { const [width, height] = this.bw.getContentSize(); this.overlay.setBounds({ x: 0, y: 0, width, height }); }
 
-  showOverlay(kind, { x, y, width, right }, data) {
+  // A panel hangs from `y`, or stands on `bottom` and grows upwards.
+  showOverlay(kind, { x, y = 8, width, right, bottom }, data) {
     if (this.asking) return;
     const [w, h] = this.bw.getContentSize();
     const vw = width || 360;
     const left = Math.max(8, Math.min(w - vw - 8, right != null ? right - vw : x));
     this.overlayKind = kind;
-    this.overlayRect = { x: Math.round(left), y: Math.round(y), width: Math.round(vw), height: Math.min(h - y - 8, 620) | 0 };
-    this.overlay.setBounds(this.overlayRect);
+    this.overlayRect = { x: Math.round(left), y: Math.round(y), width: Math.round(vw), bottom };
+    this.overlaySize(620);
     this.bw.contentView.addChildView(this.overlay); // keep on top
     this.overlay.setVisible(true);
     this.overlay.webContents.send('ui-event', 'show', { kind, ...data });
-    if (kind !== 'suggest') this.overlay.webContents.focus();
+    if (kind !== 'suggest' && kind !== 'tabs') this.overlay.webContents.focus();
   }
-  overlaySize(height) { if (!this.overlayKind || this.asking) return; const [, h] = this.bw.getContentSize(); this.overlay.setBounds({ ...this.overlayRect, height: Math.max(20, Math.min(h - this.overlayRect.y - 8, Math.ceil(height))) }); }
+  overlaySize(want) {
+    if (!this.overlayKind || this.asking) return;
+    const [, h] = this.bw.getContentSize(), { bottom, ...r } = this.overlayRect, height = Math.max(20, Math.min(h - r.y - 8, Math.ceil(want) || 0));
+    this.overlay.setBounds({ ...r, height, y: bottom == null ? r.y : Math.round(Math.max(8, Math.min(h - 8, bottom) - height)) });
+  }
   hideOverlay() { if (this.asking) { this.overlay.webContents.focus(); return; } if (!this.overlayKind) return; this.overlayKind = null; this.overlay.setVisible(false); this.overlay.webContents.send('ui-event', 'hide'); this.send('overlay-hidden'); }
 
   // ---- message bars -----------------------------------------------------
@@ -424,7 +471,7 @@ class Win {
     const bar = this.bars.find((b) => b.tab === this.active || !b.tab);
     return {
       tabs: this.inWs().map((t) => ({ id: t.id, wc: t.view?.webContents.id, title: t.title, url: t.url, favicon: t.favicon, loading: t.loading, audible: t.audible, muted: t.muted, pinned: t.pinned, sleeping: !t.view })),
-      active: this.active, split: this.split, activeWc: this.wc?.id, priv: this.priv,
+      active: this.active, split: this.shared?.ids || [], frame: this.frame, activeWc: this.wc?.id, priv: this.priv,
       ws: this.ws, workspaces: ctx.settings.workspaces.map((w) => ({ ...w, count: this.inWs(w.id).length })),
       url: c?.url || '', back: !!h?.canGoBack(), forward: !!h?.canGoForward(), blocked: c?.blocked || 0, hasLogin: !!c?.hasLogin, youtube: yt.isYouTube(c?.url || ''), media: !!c?.media, accentColor: ctx.settings.accentColor,
       zoom: this.wc ? Math.round(this.wc.getZoomFactor() * 100) : 100,
@@ -483,7 +530,7 @@ class Win {
     if (/^https?:/.test(p.linkURL)) {
       add('Open link in new tab', () => this.open(p.linkURL, { after: t, background: true }));
       add('Open link in private window', () => this.ctx.newWindow({ priv: true }).open(p.linkURL));
-      add('Open link in split view', () => { const n = this.open(p.linkURL, { after: t, background: true }); this.split = null; this.toggleSplit(n.id); });
+      add('Open link in split view', () => { const n = this.open(p.linkURL, { after: t, background: true }); this.addSplit(n.id); });
       add('Copy link', () => clipboard.writeText(p.linkURL));
       add('Save link as...', () => { this.ctx.askNext(p.linkURL); wc.downloadURL(p.linkURL); }); sep();
     }
@@ -530,9 +577,10 @@ class Win {
       { label: 'Duplicate', click: () => this.open(t.url, { after: t }) },
       { label: t.pinned ? 'Unpin' : 'Pin', click: () => { t.pinned = !t.pinned; this.tabs.sort((a, b) => b.pinned - a.pinned); this.push(); this.ctx.saveSession(); } },
       { label: t.muted ? 'Unmute' : 'Mute', click: () => { t.muted = !t.muted; t.view?.webContents.setAudioMuted(t.muted); this.push(); } },
-      { label: this.split ? 'Leave split view' : 'Split view with this tab', click: () => this.toggleSplit(id) },
+      this.shared && this.onScreen(id) ? { label: 'Take out of split view', click: () => this.dropSplit(id) } : { label: 'Add to split view', enabled: id !== this.active && (!this.shared || this.shared.ids.length < tiles.MAX), click: () => this.addSplit(id) },
+      { label: 'Leave split view', visible: !!this.shared, click: () => this.toggleSplit() },
       { label: 'Put to sleep', enabled: id !== this.active && !!t.view, click: () => this.sleep(t) },
-      { label: 'Move to workspace', submenu: wss.map((w) => ({ label: w.name, enabled: w.id !== t.ws, click: () => { t.ws = w.id; if (id === this.active) { this.active = null; const n = this.inWs()[0]; if (n) this.select(n.id); else this.open(); } this.push(); this.ctx.saveSession(); } })) },
+      { label: 'Move to workspace', submenu: wss.map((w) => ({ label: w.name, enabled: w.id !== t.ws, click: () => { this.dropSplit(id); t.ws = w.id; if (id === this.active) { this.active = null; const n = this.inWs()[0]; if (n) this.select(n.id); else this.open(); } this.push(); this.ctx.saveSession(); } })) },
       { type: 'separator' },
       { label: 'Close other tabs', click: () => this.inWs().filter((x) => x.id !== id && !x.pinned).forEach((x) => this.close(x.id)) },
       { label: 'Reopen closed tab', enabled: this.closed.length > 0, click: () => this.reopen() },

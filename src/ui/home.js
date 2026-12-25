@@ -40,6 +40,8 @@ export async function newtab({ call, toast, look, sky }) {
 
   // ---- pieces
   const input = el('input', { ariaLabel: 'Search', placeholder: H.priv ? 'Search privately' : 'Search without being followed', autocomplete: 'off', spellcheck: false });
+  // Typing anywhere on the page starts a search.
+  addEventListener('keydown', (e) => { if (e.target === document.body && e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.altKey && !e.metaKey) input.focus(); });
   let dragged = null;
   const dial = (d) => {
     const n = el('div', { className: 'dial', draggable: !!d.dial }, el('button', { className: 'go', title: d.url, onclick: go(d.url), onauxclick: (e) => e.button === 1 && go(d.url)(e) }, fav(d), el('span', {}, d.title)), el('button', { className: 'pen', title: `Edit ${d.title}`, ariaLabel: `Edit ${d.title}`, html: icon('edit', 14), onclick: () => edit(d) }));

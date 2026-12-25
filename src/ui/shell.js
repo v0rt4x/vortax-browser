@@ -44,7 +44,7 @@ function drawTabs() {
     }
     const at = [...box.children].filter((c) => !c.classList.contains('out'))[i];
     if (at !== n) box.insertBefore(n, at || null);
-    n.className = `tab${t.id === S.active ? ' on' : ''}${t.id === S.split ? ' half' : ''}${t.sleeping ? ' sleep' : ''}${t.pinned ? ' pin' : ''}`;
+    n.className = `tab${t.id === S.active ? ' on' : ''}${t.id !== S.active && S.split.includes(t.id) ? ' half' : ''}${t.sleeping ? ' sleep' : ''}${t.pinned ? ' pin' : ''}`;
     n.ariaSelected = String(t.id === S.active); n.title = t.title + (t.sleeping ? ' (asleep, opens when clicked)' : '');
     const pic = t.loading ? 'spin' : t.favicon + '|' + host(t.url);
     if (n.pic !== pic) { n.pic = pic; n.firstChild.replaceChildren(t.loading ? el('span', { className: 'spinr' }) : fav(t)); }
@@ -53,19 +53,26 @@ function drawTabs() {
   });
 }
 
+// Resting on a workspace shows its tabs; right after a click it stays out of the way.
+let peekTimer = 0, peeked = 0;
+function peek(id, b) { clearTimeout(peekTimer); peekTimer = setTimeout(() => { if (b.isConnected && performance.now() - peeked > 900) call('peek', { id, rect: { x: 62, y: b.getBoundingClientRect().top, width: 420 } }); }, 260); }
+function endPeek() { clearTimeout(peekTimer); call('peekEnd'); }
+
 let sideKey = '';
 function drawSide() {
   const key = JSON.stringify([S.workspaces, S.ws, S.panels, S.panelRects.map((r) => r.name), S.badges]);
   if (key === sideKey) return;
   if (sideKey && !sideKey.includes(`,"${S.ws}",[`)) { $('logo').classList.remove('spin'); void $('logo').offsetWidth; $('logo').classList.add('spin'); }
   sideKey = key;
-  $('wss').replaceChildren(...S.workspaces.map((w) => el('button', { className: w.id === S.ws ? 'on' : '', title: `${w.name} (${w.count} tabs)`, ariaLabel: w.name, html: icon(w.icon, 19) + (w.count ? `<span class="count">${w.count}</span>` : ''), onclick: () => { call('workspace', w.id); } })));
+  $('wss').replaceChildren(...S.workspaces.map((w) => el('button', { className: w.id === S.ws ? 'on' : '', ariaLabel: `${w.name}, ${w.count} ${w.count === 1 ? 'tab' : 'tabs'}`, onpointerenter: (e) => peek(w.id, e.currentTarget), onpointerleave: endPeek, oncontextmenu: () => { endPeek(); call('wsMenu', w.id); }, html: icon(w.icon, 19) + (w.count ? `<span class="count">${w.count}</span>` : ''), onclick: () => { endPeek(); peeked = performance.now(); call('workspace', w.id); } })));
   $('apps').replaceChildren(...S.panels.filter((p) => APPS[p]).map((p) => el('button', { className: S.panelRects.some((r) => r.name === p) ? 'on' : '', title: APPS[p][0], ariaLabel: APPS[p][0], onclick: () => call('panel', p), oncontextmenu: () => call('panelMenu', p) }, logo(p), S.badges[p] ? el('span', { className: 'count' }, String(S.badges[p])) : null)));
 }
 const rectOf = (n) => { const r = n.getBoundingClientRect(); return { x: r.left, right: r.right, y: r.bottom + 6 }; };
+const tool = (kind, width) => (e) => call('overlay', { kind, rect: { x: 62, bottom: e.currentTarget.getBoundingClientRect().bottom + 6, width } });
 $('tools').append(
-  el('button', { id: 'gauge', title: 'Control: RAM, CPU, network', ariaLabel: 'Resource control', html: icon('gauge'), onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); call('overlay', { kind: 'control', rect: { x: 62, y: Math.max(60, r.top - 420), width: 380 } }); } }),
-  el('button', { title: 'Split view (Ctrl+Shift+E)', ariaLabel: 'Split view', html: icon('split'), onclick: () => call('split') }),
+  el('button', { id: 'gauge', title: 'Control: RAM, CPU, network', ariaLabel: 'Resource control', html: icon('gauge'), onclick: tool('control', 380) }),
+  el('button', { id: 'splitter', title: 'Split view (Ctrl+Shift+E to switch it on or off)', ariaLabel: 'Split view', html: icon('split'), onclick: tool('split', 400) }),
+  el('button', { id: 'record', title: 'Record the screen', ariaLabel: 'Record the screen', html: icon('rec'), onclick: (e) => (rec ? rec.stop() : tool('record', 460)(e)) }),
   el('button', { title: 'Pop out video (Alt+P)', ariaLabel: 'Pop out video', html: icon('pip'), onclick: () => call('pip') }),
   el('button', { title: 'Snapshot (Ctrl+Shift+S)', ariaLabel: 'Snapshot', html: icon('shot'), onclick: () => call('snapshot') }),
   el('button', { title: 'Burn this session (Ctrl+Shift+Delete)', ariaLabel: 'Burn this session', html: icon('fire'), onclick: () => call('burn') }),
@@ -73,17 +80,34 @@ $('tools').append(
 
 // ---- edges that resize the side panels
 const grips = new Map();
+// `now` is where the edge is and `size` moves it; both in pixels along its direction.
+function grip(label, tall, now, size, reset) {
+  const g = el('div', { role: 'separator', tabIndex: 0, title: 'Drag to resize, double-click to reset', ariaLabel: label, ariaOrientation: tall ? 'vertical' : 'horizontal', className: tall ? '' : 'flat' }), at = (e) => (tall ? e.clientX : e.clientY);
+  g.onpointerdown = (e) => { if (e.button) return; g.setPointerCapture(e.pointerId); g.classList.add('go'); const off = at(e) - now(); let x = 0; g.onpointermove = (m) => { if (!x) requestAnimationFrame(() => { size(x - off); x = 0; }); x = at(m); }; };
+  g.onlostpointercapture = () => { g.classList.remove('go'); g.onpointermove = null; };
+  g.ondblclick = reset;
+  g.onkeydown = (e) => { const d = { ArrowLeft: -24, ArrowUp: -24, ArrowRight: 24, ArrowDown: 24 }[e.key]; if (d) { e.preventDefault(); size(now() + d); } };
+  return g;
+}
+// ---- edges between the pages of a split view, and a frame around the one the address bar belongs to
+const edges = new Map(), ring = el('i');
+function drawTiles() {
+  const list = S.frame?.grips || [], put = (n, r, by = 0) => Object.assign(n.style, { left: r.x - by + 'px', top: r.y - by + 'px', width: r.width + 2 * by + 'px', height: r.height + 2 * by + 'px' });
+  for (const [id, g] of edges) if (!list.some((x) => x.id === id)) { g.remove(); edges.delete(id); }
+  for (const r of list) {
+    let g = edges.get(r.id);
+    if (!g) { const tall = !r.id.includes('.'); g = grip('Resize split view', tall, () => (tall ? g.r.x : g.r.y), (at) => call('arrange', { grip: r.id, at }), () => call('arrange', { even: true })); edges.set(r.id, g); $('tiles').append(g); }
+    g.r = r; put(g, r);
+  }
+  ring.remove(); if (S.frame?.ring) { put(ring, S.frame.ring, 2); $('tiles').prepend(ring); }
+}
 function drawGrips() {
   for (const [n, g] of grips) if (!S.panelRects.some((r) => r.name === n)) { g.remove(); grips.delete(n); }
   for (const r of S.panelRects) {
     let g = grips.get(r.name);
     if (!g) {
       const size = (width) => call('panelWidth', { name: r.name, width });
-      g = el('div', { role: 'separator', tabIndex: 0, title: 'Drag to resize, double-click to reset', ariaLabel: `Resize ${APPS[r.name][0]}`, ariaOrientation: 'vertical' });
-      g.onpointerdown = (e) => { if (e.button) return; g.setPointerCapture(e.pointerId); g.classList.add('go'); const off = e.clientX - g.r.width; let x = 0; g.onpointermove = (m) => { if (!x) requestAnimationFrame(() => { size(x - off); x = 0; }); x = m.clientX; }; };
-      g.onlostpointercapture = () => { g.classList.remove('go'); g.onpointermove = null; };
-      g.ondblclick = () => size(420);
-      g.onkeydown = (e) => { const d = { ArrowLeft: -24, ArrowRight: 24 }[e.key]; if (d) { e.preventDefault(); size(g.r.width + d); } };
+      g = grip(`Resize ${APPS[r.name][0]}`, true, () => g.r.width, size, () => size(420));
       grips.set(r.name, g); $('grips').append(g);
     }
     g.r = r; g.style.left = r.x + r.width + 'px'; g.ariaValueNow = String(r.width);
@@ -109,7 +133,7 @@ let markKey = '', barId = 0, lastState = '';
 function draw() {
   applyLook(S);
   document.body.className = `${S.priv ? 'priv' : ''} ${S.motion ? '' : 'still'}`;
-  drawTabs(); drawSide(); drawGrips();
+  drawTabs(); drawSide(); drawGrips(); drawTiles(); $('splitter').className = S.split.length ? 'on' : '';
   if (extCss) { const css = S.extHidden.map((id) => `[id="${id}"]{display:none}`).join(''); if (extCss.textContent !== css) extCss.textContent = css; }
   $('back').disabled = !S.back; $('fwd').disabled = !S.forward;
   const cur = S.tabs.find((t) => t.id === S.active), loading = !!cur?.loading;
@@ -167,6 +191,33 @@ $('shield').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay'
 $('yt').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: S.youtube ? 'youtube' : 'player', rect: { right: r.right, y: r.y, width: 350 } }); };
 $('menu').onclick = (e) => { const r = rectOf(e.currentTarget); call('menu', { x: r.x - 220, y: r.y }); };
 
+// ---- screen recorder. Capture and encoding live here because this page lasts as long as the window; src/recorder.js writes the file.
+let rec = null;
+globalThis.startRecording = async ({ sound, mic, fps }) => {
+  const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  const screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: fps, max: fps } }, audio: sound && raw });
+  const all = [screen]; let mix = null, r;
+  const free = () => { for (const s of all) for (const t of s.getTracks()) t.stop(); mix?.close(); };
+  try {
+    if (mic) all.push(await navigator.mediaDevices.getUserMedia({ audio: true }).catch((e) => { throw new Error(`microphone: ${e.message}`); }));
+    const video = screen.getVideoTracks()[0], voices = all.filter((s) => s.getAudioTracks().length); let audio = voices[0]?.getAudioTracks() || [];
+    if (voices.length > 1) { mix = new AudioContext(); const out = mix.createMediaStreamDestination(); for (const s of voices) mix.createMediaStreamSource(new MediaStream(s.getAudioTracks())).connect(out); audio = out.stream.getAudioTracks(); }
+    const { width = 1920, height = 1080 } = video.getSettings(), mimeType = ['video/mp4;codecs="avc1.640034,mp4a.40.2"', 'video/mp4', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+    r = new MediaRecorder(new MediaStream([video, ...audio]), { mimeType, videoBitsPerSecond: Math.min(40e6, Math.max(4e6, width * height * fps * 0.1)) });
+    if (!await call('recOpen', mimeType.slice(6, 10).replace(/\W/g, ''))) throw new Error('the file could not be made');
+    let queue = Promise.resolve(), sum = 0, from = performance.now(), clock = 0;
+    const stop = () => { if (r.state !== 'inactive') r.stop(); }, time = () => sum + (r.state === 'recording' ? performance.now() - from : 0);
+    const show = () => { const s = Math.floor(time() / 1000), z = (n) => String(n).padStart(2, '0'), on = r.state === 'recording'; $('rec').querySelector('b').textContent = (s >= 3600 ? `${Math.floor(s / 3600)}:` : '') + `${z(Math.floor(s / 60) % 60)}:${z(s % 60)}`; $('rec').className = on ? 'live' : ''; if ($('recPause').on !== on) { $('recPause').on = on; $('recPause').innerHTML = icon(on ? 'pause' : 'go', 15); $('recPause').title = $('recPause').ariaLabel = on ? 'Pause recording' : 'Go on recording'; } };
+    r.ondataavailable = (e) => { if (e.data.size) queue = queue.then(async () => { if (!await call('recChunk', await e.data.arrayBuffer())) stop(); }).catch(stop); };
+    r.onerror = stop; video.onended = stop;
+    r.onstop = async () => { clearInterval(clock); $('rec').hidden = true; $('record').className = ''; $('record').title = $('record').ariaLabel = 'Record the screen'; rec = null; free(); await queue; call('recEnd'); };
+    rec = { stop, pause: () => { if (r.state === 'recording') { sum = time(); r.pause(); } else if (r.state === 'paused') { r.resume(); from = performance.now(); } show(); } };
+    r.start(1000); from = performance.now(); clock = setInterval(show, 250); show();
+    $('rec').hidden = false; $('record').className = 'on live'; $('record').title = $('record').ariaLabel = 'Stop and save the recording';
+  } catch (e) { rec = null; free(); throw e; }
+};
+$('recStop').innerHTML = icon('halt', 16); $('recStop').onclick = () => rec?.stop(); $('recPause').onclick = () => rec?.pause();
+
 // ---- find in page
 const ft = $('findText');
 let lastFind = '';
@@ -183,6 +234,7 @@ vx.on((name, d) => {
   if (name === 'find') { $('find').hidden = false; ft.focus(); ft.select(); }
   if (name === 'found') $('findN').textContent = d.n ? `${d.i} of ${d.n}` : 'No matches';
   if (name === 'ext-open') openExt(d);
+  if (name === 'tool') $(d).click();
   if (name === 'sound') sound(d);
   if (name === 'burned') sound('burn');
   if (name === 'burned' && S.motion) { $('burn').hidden = false; setTimeout(() => { $('burn').hidden = true; }, 950); }

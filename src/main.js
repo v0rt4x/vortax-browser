@@ -1,5 +1,5 @@
 // VORTAX: start-up, networking, privacy and everything the windows share.
-const { app, session, protocol, net, ipcMain, dialog, shell, safeStorage, nativeTheme, nativeImage, clipboard, desktopCapturer, Menu, MenuItem, BrowserWindow, screen } = require('electron');
+const { app, session, protocol, net, ipcMain, dialog, shell, safeStorage, nativeTheme, nativeImage, clipboard, webContents, desktopCapturer, Menu, MenuItem, BrowserWindow, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -16,6 +16,7 @@ const yt = require('./youtube.js');
 const zones = require('./zone.js');
 const crx = require('./crx.js');
 const homeFeeds = require('./home.js');
+const recorder = require('./recorder.js');
 const { readCookies } = require('./cookies.js');
 const { Win, NEWTAB, PANELS } = require('./window.js');
 
@@ -256,6 +257,7 @@ function setupSession(ses, priv = false) {
     const origin = originOf(d.requestingUrl || wc?.getURL());
     if (origin.startsWith('chrome-extension://')) { cb(true); return; }
     if (ALWAYS.has(p)) { cb(true); return; }
+    if (p === 'display-capture' || p === 'media') { const rec = recorder.streamFor(wc, wins); if (rec) { cb(true); return; } }
     if (!ASK[p]) { cb(false); return; }
     if (p.startsWith('geolocation') && settings.mode !== 'direct') { cb(false); return; } // would undo the hidden IP
     const saved = known(origin, p);
@@ -269,7 +271,8 @@ function setupSession(ses, priv = false) {
       cb(!!v);
     } });
   });
-  ses.setDisplayMediaRequestHandler(async (_req, cb) => {
+  ses.setDisplayMediaRequestHandler(async (req, cb) => {
+    const rec = req.frame && recorder.streamFor(webContents.fromFrame(req.frame), wins); if (rec) { cb(rec); return; }
     const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] });
     let picked = false;
     Menu.buildFromTemplate([{ label: 'What do you want to share?', enabled: false }, { type: 'separator' }, ...sources.map((s) => ({ label: s.name.slice(0, 60), click: () => { picked = true; cb({ video: s }); } }))])
@@ -480,7 +483,7 @@ function metrics() {
   return { ram: Math.round(all.reduce((a, m) => a + mem(m), 0)), cpu: +all.reduce((a, m) => a + m.cpu.percentCPUUsage, 0).toFixed(1), total: Math.round(os.totalmem() / 1048576), free: Math.round(os.freemem() / 1048576), tabs: tabs.sort((a, b) => b.cpu * 40 + b.ram - a.cpu * 40 - a.ram).slice(0, 30), sleeping: [...wins].reduce((a, w) => a + w.tabs.filter((t) => !t.view).length, 0) };
 }
 function governor() {
-  const idle = [...wins].flatMap((w) => w.tabs.filter((t) => t.view && t.id !== w.active && t.id !== w.split && !t.audible).map((t) => ({ w, t }))).sort((a, b) => a.t.used - b.t.used);
+  const idle = [...wins].flatMap((w) => w.tabs.filter((t) => t.view && !w.onScreen(t.id) && !t.audible).map((t) => ({ w, t }))).sort((a, b) => a.t.used - b.t.used);
   const old = settings.sleepMinutes * 60000;
   for (const { w, t } of idle) if (settings.gameMode || (old && Date.now() - t.used > old)) w.sleep(t);
   if (settings.ramLimit) {
@@ -512,7 +515,7 @@ function suggest(q) {
 const siteLogins = (url) => { const d = getDomain(url) || hostOf(url); return vault.items.filter((i) => (getDomain(i.origin) || hostOf(i.origin)) === d && (i.origin.startsWith('https:') ? url.startsWith('https:') : true)); };
 
 const ui = {
-  ready: (w) => { w.push(); },
+  ready: (w) => { w.push(); if (!w.intro && w.current?.url === NEWTAB) w.address(); },
   height: (w, h) => { if (Number.isFinite(h)) { w.top = Math.max(40, Math.min(260, Math.round(h))); w.layout(); } },
   select: (w, id) => w.select(id), close: (w, id) => w.close(id), new: (w) => { w.open(); }, move: (w, { id, before }) => w.move(id, before), tabMenu: (w, id) => w.tabMenu(id),
   back: (w) => w.back(), forward: (w) => w.forward(), reload: (w) => w.reload(), stop: (w) => w.wc?.stop(), home: (w) => w.go(NEWTAB),
@@ -520,7 +523,17 @@ const ui = {
   pick: (w, x) => { w.hideOverlay(); if (x.kind === 'tab') w.select(x.id); else w.go(x.url, { newTab: x.newTab }); },
   suggest: (w, { q, rect }) => { const items = suggest(q); if (items.length) w.showOverlay('suggest', rect, { items, sel: 0 }); else w.hideOverlay(); return items; },
   suggestSel: (w, sel) => { w.overlay.webContents.send('ui-event', 'sel', sel); },
-  overlay: (w, { kind, rect }) => { if (w.overlayKind === kind) w.hideOverlay(); else w.showOverlay(kind, rect, { net: netState(), settings: publicSettings(), host: hostOf(w.current?.url || ''), adblock: ctx.blocker.isOn(w.current?.url || ''), blocked: w.current?.blocked || 0, total: statsFile.data.blocked, priv: w.priv, extensions: kind === 'extensions' && !w.priv ? extensionList() : undefined }); },
+  overlay: (w, { kind, rect }) => { // a click on its button has just closed it by taking the focus: that click meant close
+    if (w.overlayKind === kind || (w.blurred?.kind === kind && Date.now() - w.blurred.at < 500)) { w.blurred = null; w.hideOverlay(); return; }
+    w.showOverlay(kind, rect, { metrics: kind === 'control' ? metrics() : undefined, split: kind === 'split' ? w.splitInfo() : undefined, tab: kind === 'record' ? { title: w.current.title, url: w.current.url } : undefined, net: netState(), settings: publicSettings(), host: hostOf(w.current?.url || ''), adblock: ctx.blocker.isOn(w.current?.url || ''), blocked: w.current?.blocked || 0, total: statsFile.data.blocked, priv: w.priv, extensions: kind === 'extensions' && !w.priv ? extensionList() : undefined });
+  },
+  // What a workspace holds, shown while the mouse rests on its button. It never takes the keyboard.
+  peek: (w, { id, rect }) => { if (w.overlayKind && w.overlayKind !== 'tabs') return; clearTimeout(w.peekTimer); const ws = settings.workspaces.find((x) => x.id === id); if (ws) w.showOverlay('tabs', rect, { ws, settings: publicSettings() }); },
+  peekKeep: (w) => clearTimeout(w.peekTimer), peekEnd: (w) => { clearTimeout(w.peekTimer); w.peekTimer = setTimeout(() => { if (w.overlayKind === 'tabs') w.hideOverlay(); }, 240); },
+  wsTabs: (w, id) => w.wsTabs(id),
+  wsMenu: (w, id) => { w.hideOverlay(); const ws = settings.workspaces.find((x) => x.id === id), n = w.inWs(id).length; if (!ws) return; Menu.buildFromTemplate([{ label: ws.name, enabled: false }, { label: 'New tab here', click: () => w.open(NEWTAB, { ws: id }) }, { type: 'separator' }, { label: n === 1 ? 'Close its tab' : `Close all ${n} tabs`, enabled: n > 0, click: () => w.closeAll(id) }]).popup({ window: w.bw }); },
+  splitInfo: (w) => w.splitInfo(), splitAdd: (w, id) => { w.addSplit(id ?? w.open(NEWTAB, { background: true }).id); return w.splitInfo(); }, splitDrop: (w, id) => { w.dropSplit(id); return w.splitInfo(); }, arrange: (w, how) => { w.arrange(how); return w.splitInfo(); },
+  recSources: (w) => recorder.sources(w), recStart: (w, o) => recorder.start(w, o), recOpen: (w, ext) => recorder.open(w, ext), recChunk: (w, data) => recorder.chunk(w, data), recEnd: (w) => recorder.end(w),
   overlaySize: (w, h) => w.overlaySize(h), hideOverlay: (w) => w.hideOverlay(), asked: (w, yes) => { w.asking?.(yes === true); },
   star: (w) => toggleBookmark(w), openUrl: (w, { url, newTab }) => w.go(url, { newTab }), show: (w, p) => { w.hideOverlay(); w.show(p); },
   extOpen: (w, id) => { w.hideOverlay(); if (!w.priv && extensionList().some((x) => x.id === id)) w.send('ext-open', id); },
@@ -546,7 +559,7 @@ const ui = {
   menu: (w, { x, y }) => Menu.buildFromTemplate([
     { label: 'New tab', accelerator: 'Ctrl+T', click: () => w.open() }, { label: 'New window', accelerator: 'Ctrl+N', click: () => ctx.newWindow().open() }, { label: 'New private window', accelerator: 'Ctrl+Shift+N', click: () => ctx.newWindow({ priv: true }).open() }, { type: 'separator' },
     { label: 'History', accelerator: 'Ctrl+H', click: () => w.show('history') }, { label: 'Bookmarks', click: () => w.show('bookmarks') }, { label: 'Downloads', accelerator: 'Ctrl+J', click: () => w.show('downloads') }, { label: 'Extensions', click: () => w.show('extensions') }, { label: 'Passwords', click: () => w.show('passwords') }, { type: 'separator' },
-    { label: 'Find in page', accelerator: 'Ctrl+F', click: () => { w.bw.webContents.focus(); w.send('find'); } }, { label: 'Split view', accelerator: 'Ctrl+Shift+E', click: () => w.toggleSplit() }, { label: 'Snapshot', accelerator: 'Ctrl+Shift+S', click: () => w.snapshot() }, { label: 'Pop out video', accelerator: 'Alt+P', click: () => w.pip() }, { label: 'Zoom in', accelerator: 'Ctrl+=', click: () => w.zoom(1) }, { label: 'Zoom out', accelerator: 'Ctrl+-', click: () => w.zoom(-1) }, { label: 'Print...', accelerator: 'Ctrl+P', click: () => w.wc?.print() }, { type: 'separator' },
+    { label: 'Find in page', accelerator: 'Ctrl+F', click: () => { w.bw.webContents.focus(); w.send('find'); } }, { label: 'Split view', accelerator: 'Ctrl+Shift+E', click: () => w.toggleSplit() }, { label: 'Arrange split view...', click: () => w.send('tool', 'splitter') }, { label: 'Record the screen...', click: () => w.send('tool', 'record') }, { label: 'Snapshot', accelerator: 'Ctrl+Shift+S', click: () => w.snapshot() }, { label: 'Pop out video', accelerator: 'Alt+P', click: () => w.pip() }, { label: 'Zoom in', accelerator: 'Ctrl+=', click: () => w.zoom(1) }, { label: 'Zoom out', accelerator: 'Ctrl+-', click: () => w.zoom(-1) }, { label: 'Print...', accelerator: 'Ctrl+P', click: () => w.wc?.print() }, { type: 'separator' },
     { label: 'Burn this session...', accelerator: 'Ctrl+Shift+Delete', click: () => burn(w) }, { label: 'Settings', click: () => w.show('settings') }, { label: 'Exit', click: () => app.quit() },
   ].map((i) => ({ registerAccelerator: false, ...i }))).popup({ window: w.bw, x: Math.round(x), y: Math.round(y) }),
 };
@@ -718,7 +731,7 @@ async function setupExtensions() {
   ctx.extensions = new ElectronChromeExtensions({
     session: ses,
     createTab: async (d) => { const w = main(); const t = w.open(d.url || NEWTAB, { background: d.active === false }); return [t.view.webContents, w.bw]; },
-    selectTab: (wc) => { if (wc.vxTab) wc.vxWin.select(wc.vxTab.id); },
+    selectTab: (wc) => { const t = wc.vxTab, w = wc.vxWin; if (t && !w.adding && t.id !== w.active) w.select(t.id); },
     removeTab: (wc) => { if (!wc.isDestroyed() && wc.vxTab?.wc === wc) wc.vxWin.close(wc.vxTab.id); }, // also called after a tab is already gone
     createWindow: async (d) => { const w = ctx.newWindow(); for (const u of [].concat(d.url || NEWTAB)) w.open(u); return w.bw; },
     removeWindow: (bw) => bw.close(),
