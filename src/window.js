@@ -221,6 +221,9 @@ class Win {
       const id = yt.videoId(url);
       const z = !same && ctx.settings.zooms[hostOf(url)]; if (z) wc.setZoomFactor(z);
       if (id && id !== t.video) { t.video = id; ctx.youtubeVideo(t, id); } else if (!id) t.video = null;
+      // Google refuses password sign-in in browsers built the way this one is; a sign-in made elsewhere can be brought over.
+      this.dropBar('gsignin', t.id);
+      if (!this.priv && /^https:\/\/accounts\.google\.com\/(v\d+\/)?signin\/rejected\b/.test(url)) this.bar({ tab: t.id, key: 'gsignin', sticky: true, text: 'Google does not allow signing in here. Sign in to Google in your old browser, close it, then import your sign-ins.', buttons: [['Import sign-ins', 1]], done: (v) => v && this.show('import') });
       ctx.saveSession(); upd();
     };
     wc.on('did-navigate', (_e, url) => navigated(url, false));

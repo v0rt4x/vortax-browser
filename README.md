@@ -83,7 +83,8 @@ Publishing a new release (version bump + upload) is documented in [`RELEASING.md
 
 VORTAX is built for privacy, but no tool is magic:
 - **Hidden mode** hides *who* you are, not the fact that you're using a hidden network — public exit nodes are detectable as Tor, and sites may flag or block them. For a hidden-and-undetectable IP, use **Fast mode with a VPN**.
-- Signing in to some services (e.g. Google) over the hidden network may be blocked by the service itself; use Fast mode for those.
+- Google does not allow password sign-in in browsers built on an app framework, and VORTAX is one. Sign in to Google in another browser, close it, then import your sign-ins. Chrome and Edge lock theirs, so this works from Opera GX, Opera or Firefox. Google may still ask you to sign in again later.
+- Some services also refuse sign-ins over the hidden network; use Fast mode for those.
 
 **What the new tab page contacts:** weather comes from Open-Meteo, which gets your place rounded to about 10 km. Headlines come from Google News, or BBC News if that does not answer. Your place is looked up from your IP by ipwho.is. These requests use the same route as your browsing, are skipped in private windows, and weather and news can be turned off under *Customise*.
 
