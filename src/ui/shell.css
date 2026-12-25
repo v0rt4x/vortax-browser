@@ -1,0 +1,59 @@
+html,body{height:100%;overflow:hidden;user-select:none}
+body{background:radial-gradient(700px 300px at 0 0,color-mix(in srgb,var(--a) 13%,transparent),transparent 70%),var(--ink)}
+body.priv{--ink:#0a0a0c;--a:#c56bff;--b:#ff8fd0}
+#side{position:fixed;inset:0 auto 0 0;width:56px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;app-region:drag}
+#side button{app-region:no-drag;position:relative;width:38px;height:38px;border-radius:11px;display:grid;place-items:center;color:var(--dim);transition:background .15s,color .15s,transform .25s var(--ease)}
+#side button:hover{background:var(--lift);color:var(--text)}#side button:active{transform:scale(.92)}
+#side nav{display:flex;flex-direction:column;gap:4px;min-height:0}#apps{overflow:hidden auto;scrollbar-width:none}
+#side hr{width:22px;border:0;border-top:1px solid var(--line);margin:4px 0;flex:none}.grow{flex:1}
+#logo img{width:32px;height:32px;border-radius:9px;transition:transform .7s var(--ease)}#logo:hover img{transform:rotate(180deg)}#logo.spin img{animation:spin .7s var(--ease)}
+@keyframes spin{to{transform:rotate(360deg)}}
+#wss button::before,#apps button::before{content:"";position:absolute;left:-9px;top:50%;width:3px;height:0;border-radius:3px;background:linear-gradient(var(--a),var(--b));transform:translateY(-50%);transition:height .3s var(--ease)}
+#wss .on::before,#apps .on::before{height:22px}#wss .on{color:var(--text);background:var(--raise)}#apps .on{background:var(--raise)}
+#apps .logo{transition:transform .25s var(--ease)}#apps button:hover .logo{transform:scale(1.12)}
+.count{position:absolute;right:1px;top:1px;min-width:15px;height:15px;padding:0 4px;border-radius:9px;background:var(--a);color:var(--ink);font-size:10px;line-height:15px;font-weight:700}
+#wss .count{background:var(--line);color:var(--soft)}
+#head{margin-left:56px}
+#strip{height:42px;display:flex;align-items:flex-end;padding:6px 146px 0 0;app-region:drag}
+#tabs{display:flex;gap:3px;min-width:0;overflow:hidden}
+.drag{flex:1;align-self:stretch;min-width:40px}
+.tab{app-region:no-drag;position:relative;display:flex;align-items:center;gap:8px;width:214px;min-width:44px;flex:0 1 214px;height:34px;padding:0 6px 0 11px;border-radius:10px;color:var(--soft);overflow:hidden;transition:background .18s,color .18s,opacity .18s;animation:tabin .28s var(--ease)}
+@keyframes tabin{from{flex-basis:0;min-width:0;padding:0;opacity:0}}
+.tab.out{animation:tabout .18s var(--ease) forwards;pointer-events:none}@keyframes tabout{to{flex-basis:0;min-width:0;padding:0;opacity:0;margin-right:-3px}}
+.tab:hover{background:color-mix(in srgb,var(--lift) 70%,transparent)}
+.tab.on{background:var(--lift);color:var(--text);box-shadow:inset 0 0 0 1px var(--line)}
+.tab.on::after{content:"";position:absolute;left:14px;right:14px;top:0;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--a),var(--b));animation:grow .35s var(--ease)}@keyframes grow{from{transform:scaleX(0)}}
+.tab.half{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--a) 55%,transparent)}
+.tab.sleep{opacity:.55}.tab.sleep .fav,.tab.sleep .letter{filter:grayscale(1)}
+.tab .t{flex:1;min-width:0;overflow:hidden;white-space:nowrap;mask:linear-gradient(90deg,#000 calc(100% - 16px),transparent)}
+.tab .x,.tab .snd{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;flex:none;opacity:0}.tab .snd{opacity:1;color:var(--b)}
+.tab:hover .x,.tab.on .x,.tab .x:focus-visible{opacity:.75}.tab .x:hover{background:var(--line);opacity:1}
+.tab.pin{flex:0 0 40px;min-width:40px;padding:0;justify-content:center}.tab.pin .t,.tab.pin .x,.tab.pin .snd{display:none}
+.tab.drop{box-shadow:-3px 0 0 var(--b)}
+.spinr{width:16px;height:16px;border-radius:50%;flex:none;background:conic-gradient(from 0deg,transparent 15%,var(--a),var(--b));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2.500px));animation:rot .8s linear infinite}@keyframes rot{to{transform:rotate(1turn)}}
+#new{app-region:no-drag;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--soft);margin-left:4px;flex:none;transition:background .15s,transform .3s var(--ease)}#new:hover{background:var(--lift);transform:rotate(90deg)}
+#bar{height:46px;display:flex;align-items:center;gap:3px;padding:5px 8px 5px 0}
+#bar>button,#omni>button{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--soft);flex:none;position:relative;transition:background .15s,color .15s}
+#bar>button:hover:not(:disabled),#omni>button:hover{background:var(--lift);color:var(--text)}#bar>button:disabled{opacity:.3;cursor:default}
+#back:active svg{transform:translateX(-3px)}#fwd:active svg{transform:translateX(3px)}#bar svg{transition:transform .25s var(--ease)}#rel:active svg{transform:rotate(120deg)}
+#omni{flex:1;min-width:120px;height:36px;margin:0 6px;display:flex;align-items:center;gap:1px;padding:0 2px;background:var(--raise);border-radius:12px;box-shadow:inset 0 0 0 1px var(--line);position:relative;overflow:hidden;transition:box-shadow .2s,background .2s}
+#omni:focus-within{background:var(--lift);box-shadow:inset 0 0 0 1.500px var(--a),0 0 22px color-mix(in srgb,var(--a) 28%,transparent)}
+#addr{flex:1;min-width:0;background:none;border:0;outline:0;height:100%;padding:0 8px;font-size:14.500px;user-select:text}#addr::placeholder{color:var(--dim)}
+#omni>button{width:30px;height:30px;border-radius:9px}
+#omni>#shield{width:auto;display:flex;align-items:center;gap:7px;padding:0 10px 0 7px;font-size:12.500px;color:var(--c)}#shield b{font-weight:600}
+#shield{--c:var(--good)}#shield[data-s=connecting]{--c:var(--b)}#shield[data-s=error]{--c:var(--bad)}#shield[data-s=exposed]{--c:var(--warn)}
+#shield .glyph{display:grid}#shield .ring{position:absolute;left:4px;width:24px;height:24px;border-radius:50%;opacity:0;background:conic-gradient(transparent 20%,var(--a),var(--b));mask:radial-gradient(farthest-side,transparent calc(100% - 2.500px),#000 calc(100% - 2px))}
+#shield[data-s=connecting] .ring{opacity:1;animation:rot 1s linear infinite}#shield[data-s=connecting] .glyph{transform:scale(.62)}
+#shield.pop .glyph{animation:pop .5s var(--ease)}@keyframes pop{40%{transform:scale(1.350)}}
+#star.on{color:var(--warn)}#star.on path{fill:currentColor}#zoom{width:auto!important;padding:0 8px;font-size:12px}
+#load{position:absolute;left:0;bottom:0;height:2px;width:100%;transform-origin:left;transform:scaleX(0);opacity:0;background:linear-gradient(90deg,var(--a),var(--b));transition:opacity .4s}
+#load.go{opacity:1;animation:load 9s cubic-bezier(.1,.7,.2,1) forwards}@keyframes load{to{transform:scaleX(.94)}}
+#dl .p{position:absolute;inset:3px;border-radius:9px;background:conic-gradient(var(--b) var(--p),transparent 0);mask:linear-gradient(#000 0 0) exclude,linear-gradient(#000 0 0) content-box;padding:2px}
+browser-action-list{display:flex;gap:2px}browser-action-list::part(action){width:30px;height:30px;border-radius:9px;background-size:18px}browser-action-list::part(action):hover{background-color:var(--lift)}
+#marks{height:32px;display:flex;gap:2px;padding:0 8px 4px 2px;overflow:hidden}#marks[hidden],#find[hidden],#note[hidden]{display:none}
+#marks button{display:flex;align-items:center;gap:7px;height:28px;padding:0 9px;border-radius:8px;color:var(--soft);max-width:160px;flex:none;font-size:13px}#marks button:hover{background:var(--lift);color:var(--text)}#marks span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#note,#find{display:flex;align-items:center;gap:8px;margin:0 8px 8px 0;padding:7px 8px 7px 14px;min-height:42px;border-radius:11px;background:var(--lift);animation:slide .3s var(--ease)}@keyframes slide{from{opacity:0;transform:translateY(-8px)}}
+#note .m{flex:1}#note input,#find input{height:28px;border-radius:7px;border:1px solid var(--line);background:var(--ink);padding:0 9px;width:150px;outline-offset:-1px}#find input{width:260px}
+#note button,#find button{min-height:28px;padding:0 13px;border-radius:8px;background:var(--line);font-weight:600;flex:none}#note button.main{background:var(--a);color:var(--ink)}#note button:hover{filter:brightness(1.150)}#find button{padding:0 7px;display:grid;place-items:center;background:none}#find button:hover{background:var(--line)}#findN{color:var(--soft);min-width:64px}
+#hover{position:fixed;display:none}
+#burn{position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 100%,var(--warn),var(--bad) 30%,transparent 65%);animation:burn .9s ease-out forwards}@keyframes burn{from{transform:translateY(60%);opacity:.9}to{transform:translateY(-60%);opacity:0}}#burn[hidden]{display:none}

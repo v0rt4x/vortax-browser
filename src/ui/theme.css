@@ -1,0 +1,20 @@
+:root{--ink:#0b0a14;--raise:#141225;--lift:#1d1a33;--line:#2a2645;--text:#eceaf6;--soft:#aaa6c6;--dim:#8a86a8;--a:#8b7bff;--b:#5fd6ea;--bad:#ff7a86;--good:#5fe0a8;--warn:#ffc46b;--ease:cubic-bezier(.2,.8,.2,1);color-scheme:dark;accent-color:var(--a)}
+[data-accent=ember]{--a:#ff8a4c;--b:#ffd166;--ink:#120c0a;--raise:#1f1512;--lift:#2c1e19;--line:#432d25}
+[data-accent=toxic]{--a:#7fe05a;--b:#e4f76b;--ink:#090f0a;--raise:#111b13;--lift:#1a281c;--line:#28402b}
+[data-accent=ice]{--a:#58b7ff;--b:#b8f1ff;--ink:#080e15;--raise:#0f1924;--lift:#172534;--line:#24394f}
+[data-accent=rose]{--a:#ff6f9f;--b:#ffb3a7;--ink:#130910;--raise:#20111b;--lift:#2e1927;--line:#48273c}
+[data-accent=mono]{--a:#dcdce4;--b:#8e8e9c;--ink:#0b0b0d;--raise:#151518;--lift:#1f1f24;--line:#303037}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--text);font:14px/1.45 Bahnschrift,"Segoe UI Variable Text","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--a);outline-offset:1px}
+.letter{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:5px;font-size:10px;font-weight:700;color:hsl(var(--h) 80% 84%);background:hsl(var(--h) 38% 27%);flex:none}
+.fav{width:16px;height:16px;border-radius:4px;flex:none;object-fit:contain}
+.switch{appearance:none;width:38px;height:22px;border-radius:22px;background:var(--line);position:relative;cursor:pointer;flex:none;margin:0;transition:background .2s}
+.switch::after{content:"";position:absolute;width:16px;height:16px;left:3px;top:3px;border-radius:50%;background:var(--soft);transition:transform .25s var(--ease),background .2s}
+.switch:checked{background:var(--a)}.switch:checked::after{transform:translateX(16px);background:var(--ink)}
+.still *, .still *::before, .still *::after{animation:none!important;transition:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+::selection{background:color-mix(in srgb,var(--a) 45%,transparent)}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:10px;border:3px solid transparent;background-clip:padding-box}

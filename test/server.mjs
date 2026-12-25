@@ -1,0 +1,7 @@
+import http from 'node:http';
+export const serve=(port)=>http.createServer((q,r)=>{ r.setHeader('content-type','text/html');
+ if(q.url==='/frame')return r.end(`<script>parent.postMessage({f:location.host,tz:Intl.DateTimeFormat().resolvedOptions().timeZone,l:navigator.languages.join(),h:${JSON.stringify(q.headers['accept-language']||'')}},'*');const w=new Worker(URL.createObjectURL(new Blob(['postMessage([Intl.DateTimeFormat().resolvedOptions().timeZone,navigator.languages.join()].join())'])));w.onmessage=e=>parent.postMessage({worker:e.data},'*')</script>`);
+ if(q.url.startsWith('/popup'))return r.end('<title>pop</title>popup page <script>document.title="opener:"+!!window.opener</script>');
+ if(q.url==='/file'){r.setHeader('content-type','application/octet-stream');r.setHeader('content-disposition','attachment; filename="..\\\\evil/test.bin"');return r.end(Buffer.alloc(300000))}
+ r.end(`<title>T</title><script>window.first={tz:Intl.DateTimeFormat().resolvedOptions().timeZone,l:navigator.languages.join()};window.msgs=[];onmessage=e=>msgs.push(e.data)</script><h1>hello</h1><iframe src="http://127.0.0.1:${port}/frame"></iframe>
+ <form id=f action="/popup" target=_self><input name=user><input type=password name=pw><button>Go</button></form><a id=a href="/popup" target=_blank>pop</a><a id=b href="/popup" target=_blank rel=opener>pop2</a><button id=w onclick="window.open('/popup1');window.open('/popup2')">two</button><a id=v href="vortax://settings/">v</a><a id=d href="/file">d</a>`)}).listen(port);
