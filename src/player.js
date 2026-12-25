@@ -50,8 +50,8 @@ function inject(opts) {
     const k = getComputedStyle(m).objectFit === 'contain' ? Math.min(r.width / m.videoWidth, r.height / m.videoHeight) : 0, w = k ? m.videoWidth * k : r.width, h = k ? m.videoHeight * k : r.height;
     const s = Math.min(130, Math.max(40, w * 0.09)), x = r.left + (r.width - w) / 2 - s, y = r.top + (r.height - h) / 2 - s, W = w + 2 * s, H = h + 2 * s;
     canvas.style.cssText = `all:initial;position:fixed;pointer-events:none;z-index:2147483646;mix-blend-mode:screen;left:${x}px;top:${y}px;width:${W}px;height:${H}px;filter:blur(${s * 0.6}px) saturate(1.7);opacity:.75;clip-path:path(evenodd,"M${-s} ${-s}H${W + s}V${H + s}H${-s}ZM${s} ${s}H${s + w}V${s + h}H${s}Z")`;
-    if (now - drawn < 80 || m.readyState < 2) return; drawn = now;
-    const g = canvas.getContext('2d'); g.globalAlpha = 0.25; try { g.drawImage(m, 0, 0, 32, 18); } catch {}
+    if (now - drawn < 30 || m.readyState < 2) return; drawn = now;
+    const g = canvas.getContext('2d'); g.globalAlpha = 0.7; try { g.drawImage(m, 0, 0, 32, 18); } catch {}
   };
   const light = () => { cancelAnimationFrame(raf); if (o.ambient) raf = requestAnimationFrame(glow); else { canvas?.remove(); canvas = null; } };
 

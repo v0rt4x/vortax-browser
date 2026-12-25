@@ -30,9 +30,9 @@ VORTAX is a desktop browser for people who want privacy without the hassle — i
 
 ### ▶️ YouTube enhancement suite
 Turn YouTube into a premium experience:
-- **Ambient light** — immersive glow around the player, with an **automatic mode** that reads each frame for colour, brightness and black-bars, plus full **manual** controls.
+- **Ambient light**: light around the player, drawn in sync with every video frame. An **automatic mode** reads the scene, or set it yourself: four looks, brightness, reach, softness, colour, colour change and pulse with the music.
 - **SponsorBlock** — auto-skip sponsors and intros.
-- Playback speed, quality lock, loop & **A–B repeat**, pop-out **picture-in-picture**, **sleep timer**, **audio-only** mode.
+- Playback speed, quality lock (up to the highest YouTube offers without Premium), loop & **A–B repeat**, pop-out **picture-in-picture**, **sleep timer**, **audio-only** mode.
 - **Volume boost**, **equalizer** (bass / voice / music / night), per-video picture filters.
 - **Stable volume**, **voice boost** and **subtitles**.
 - Dark theatre mode, focus mode, hide end-cards / Shorts.

@@ -401,8 +401,7 @@ async function clearData({ history = false, cookies = false, cache = false, down
   if (downloads) { downloadsFile.data = downloadsFile.data.filter((d) => live.has(d.id)); saveDownloads(); }
 }
 async function burn(win) {
-  const r = await dialog.showMessageBox(win.bw, { type: 'warning', message: 'Burn this session?', detail: 'This closes every tab, signs you out everywhere, erases history, cookies and cache, and gets a new hidden IP. Bookmarks, passwords and extensions stay. It cannot be undone.', buttons: ['Burn it', 'Cancel'], defaultId: 1, cancelId: 1 });
-  if (r.response !== 0) return;
+  if (!await win.ask({ icon: 'fire', danger: true, title: 'Burn this session?', text: 'This closes every tab, signs you out everywhere, erases history, cookies and cache, and gets a new hidden IP. Bookmarks, passwords and extensions stay. It cannot be undone.', yes: 'Burn it' })) return;
   for (const w of [...wins]) {
     const keep = w.open(NEWTAB);
     for (const t of [...w.tabs]) if (t !== keep) { const v = t.view; w.tabs.splice(w.tabs.indexOf(t), 1); t.wc = null; if (v) { w.bw.contentView.removeChildView(v); v.webContents.close(); } }
@@ -466,8 +465,8 @@ async function importPasswords(win) {
   const r = await dialog.showOpenDialog(win.bw, { title: 'Choose the exported passwords file', filters: [{ name: 'Passwords (CSV)', extensions: ['csv'] }], properties: ['openFile'] });
   if (r.canceled) return null;
   let list; try { list = readPasswords(await fs.promises.readFile(r.filePaths[0], 'utf8')); list.forEach((p) => vault.put(p)); vault.flush(); } catch (e) { return { error: e.message }; }
-  const q = await dialog.showMessageBox(win.bw, { type: 'question', message: `${list.length} passwords imported. Delete the exported file?`, detail: `Anyone who opens this file can read all your passwords:\n${r.filePaths[0]}\n\nVORTAX has its own encrypted copy. Deleting is permanent.`, buttons: ['Delete file', 'Keep it'], defaultId: 0, cancelId: 1 });
-  let deleted = false; if (q.response === 0) try { await fs.promises.unlink(r.filePaths[0]); deleted = true; } catch {}
+  const yes = await win.ask({ icon: 'trash', danger: true, title: 'Delete the exported file?', text: `${list.length} passwords imported. Anyone who opens this file can read them all:\n${r.filePaths[0]}\n\nVORTAX has its own encrypted copy. Deleting is permanent.`, yes: 'Delete file', no: 'Keep it' });
+  let deleted = false; if (yes) try { await fs.promises.unlink(r.filePaths[0]); deleted = true; } catch {}
   return { count: list.length, deleted };
 }
 
@@ -522,7 +521,7 @@ const ui = {
   suggest: (w, { q, rect }) => { const items = suggest(q); if (items.length) w.showOverlay('suggest', rect, { items, sel: 0 }); else w.hideOverlay(); return items; },
   suggestSel: (w, sel) => { w.overlay.webContents.send('ui-event', 'sel', sel); },
   overlay: (w, { kind, rect }) => { if (w.overlayKind === kind) w.hideOverlay(); else w.showOverlay(kind, rect, { net: netState(), settings: publicSettings(), host: hostOf(w.current?.url || ''), adblock: ctx.blocker.isOn(w.current?.url || ''), blocked: w.current?.blocked || 0, total: statsFile.data.blocked, priv: w.priv, extensions: kind === 'extensions' && !w.priv ? extensionList() : undefined }); },
-  overlaySize: (w, h) => w.overlaySize(h), hideOverlay: (w) => w.hideOverlay(),
+  overlaySize: (w, h) => w.overlaySize(h), hideOverlay: (w) => w.hideOverlay(), asked: (w, yes) => { w.asking?.(yes === true); },
   star: (w) => toggleBookmark(w), openUrl: (w, { url, newTab }) => w.go(url, { newTab }), show: (w, p) => { w.hideOverlay(); w.show(p); },
   extOpen: (w, id) => { w.hideOverlay(); if (!w.priv && extensionList().some((x) => x.id === id)) w.send('ext-open', id); },
   extPin: (w, id) => { const h = settings.extHidden; setSettings({ extHidden: h.includes(id) ? h.filter((x) => x !== id) : [...h, id] }); return extensionList(); },
@@ -679,8 +678,7 @@ const extensionList = () => session.defaultSession.extensions.getAllExtensions()
 }).sort((a, b) => a.name.localeCompare(b.name));
 async function removeExtension(w, id) {
   const x = session.defaultSession.extensions.getExtension(id); if (!x) return;
-  const r = await dialog.showMessageBox(w.bw, { message: `Remove ${x.name}?`, buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1 });
-  if (r.response !== 0) return;
+  if (!await w.ask({ icon: 'trash', image: `crx://extension-icon/${id}/64/2`, danger: true, title: `Remove ${x.name}?`, text: 'You can add it again later.', yes: 'Remove' })) return;
   await webStore.uninstallExtension(id, { session: session.defaultSession, extensionsPath: EXT });
   if (settings.extHidden.includes(id)) setSettings({ extHidden: settings.extHidden.filter((h) => h !== id) });
   pageEvent('extensions');
@@ -735,7 +733,7 @@ async function setupExtensions() {
 function askExtension(win, { name, manifest, icon, note = '' }) {
   const perms = [...(manifest.permissions || []), ...(manifest.host_permissions || [])].filter((p) => typeof p === 'string');
   const all = [...perms, ...(manifest.content_scripts || []).flatMap((c) => c.matches || [])].some((p) => /^(<all_urls>|(\*|https?):\/\/\*\/)/.test(p));
-  return dialog.showMessageBox(win?.bw, { type: 'question', icon, message: `Add ${name}?`, detail: `${note}${all ? 'It can read and change everything on the sites you visit, so it can also identify you.\n\n' : ''}Permissions: ${perms.slice(0, 14).join(', ') || 'none'}`, buttons: ['Add extension', 'Cancel'], defaultId: 1, cancelId: 1 }).then((r) => r.response === 0);
+  return win ? win.ask({ icon: 'puzzle', image: icon?.isEmpty?.() === false ? icon.toDataURL() : null, title: `Add ${name}?`, text: note.trim(), warn: all ? 'It can read and change everything on the sites you visit, so it can also identify you.' : '', perms, yes: 'Add extension' }) : false;
 }
 async function loadExtension(dir, id) {
   const x = session.defaultSession.extensions;

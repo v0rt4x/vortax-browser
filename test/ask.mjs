@@ -1,0 +1,39 @@
+// VORTAX's own dialogs, with real clicks and keys: node test/ask.mjs [picture folder]
+import http from 'node:http'; import path from 'node:path'; import fs from 'node:fs';
+import { start, sleep } from './lib.mjs';
+const P = 8798, shots = process.argv[2], posts = [];
+const srv = http.createServer((q, r) => { if (q.method === 'POST') { let b = ''; q.on('data', (d) => { b += d; }).on('end', () => { posts.push(b); r.setHeader('content-type', 'text/html'); r.end('<title>sent</title>'); }); return; }
+  r.setHeader('content-type', 'text/html'); r.end(q.url.startsWith('/form') ? `<title>form</title><body style="margin:0"><input id=i style="position:absolute;left:0;top:0;width:200px;height:40px"><a id=l href="/next" style="position:absolute;top:60px;left:0;width:200px;height:40px">go</a><form method=post action=/post><input name=a value=1><button id=b name=c value=2 style="position:absolute;top:120px;left:0;width:200px;height:40px">send</button></form><script>addEventListener('beforeunload',e=>e.preventDefault())</script>` : `<title>${q.url}</title>`); }).listen(P);
+const v = await start({ settings: { mode: 'direct', startup: 'new' } }); const guard = setTimeout(() => { console.log('TIMEOUT'); v.app.process().kill(); process.exit(1); }, 58000);
+let bad = 0; const ok = (n, c, x = '') => { if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', n, c ? '' : JSON.stringify(x)); };
+const W = (body, a) => v.ev((e, [b, a]) => new Function('w', 'V', 'e', 'a', `return (async()=>{${b}})()`)(global.vortax.ctx.last, global.vortax, e, a), [body, a]);
+const O = (js) => W('return w.overlay.webContents.executeJavaScript(a)', js), shown = () => W('return !!w.asking'), wait = async (yes) => { for (let i = 0; i < 40 && await shown() !== yes; i++) await sleep(50); await sleep(yes ? 550 : 250); return await shown() === yes; };
+const press = (sel) => O(`(()=>{const r=document.querySelector('${sel}').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2].map(Math.round)})()`).then((c) => W(`for(const type of ['mouseDown','mouseUp'])w.overlay.webContents.sendInputEvent({type,x:a[0],y:a[1],button:'left',clickCount:1})`, c));
+const key = (k) => W(`for(const type of ['keyDown','keyUp'])w.overlay.webContents.sendInputEvent({type,keyCode:a})`, k), YES = '.ends button:last-child', NO = '.ends button';
+const tap = (y) => W(`for(const type of ['mouseDown','mouseUp'])w.wc.sendInputEvent({type,x:20,y:a,button:'left',clickCount:1})`, y), url = () => W('return w.wc.getURL()'), snap = async (n) => { if (shots) { await sleep(200); await v.shot(path.join(shots, n)); } };
+
+// remove an extension
+const xd = path.join(v.data, 'ext-test'); fs.mkdirSync(xd); fs.writeFileSync(path.join(xd, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Volume <b>Test', version: '1.0', action: {} }));
+const xid = await W(`return (await e.session.defaultSession.extensions.loadExtension(a)).id`, xd), has = () => W('return !!e.session.defaultSession.extensions.getExtension(a)', xid), rm = () => W(`w.bw.webContents.executeJavaScript("vx.call('extRemove','"+a+"');0")`, xid);
+await rm(); ok('asks inside the window', await wait(true) && await W('return e.BrowserWindow.getAllWindows().length===1&&w.overlay.getBounds().width===w.bw.getContentSize()[0]')); await snap('ask-remove.png');
+ok('names are shown as text; the safe button has focus', await O(`document.querySelector('h2').textContent==='Remove Volume <b>Test?'&&document.activeElement===document.querySelector('${NO}')`));
+await key('Escape'); ok('Escape cancels', await wait(false) && await has());
+await rm(); await wait(true); await W(`for(const [type,keyCode] of [['rawKeyDown','Return'],['char','\\r'],['keyUp','Return']])w.overlay.webContents.sendInputEvent({type,keyCode})`); ok('Enter cancels too', await wait(false) && await has());
+await rm(); await wait(true); await W(`for(const type of ['mouseDown','mouseUp'])w.overlay.webContents.sendInputEvent({type,x:5,y:300,button:'left',clickCount:1})`); ok('a click outside cancels', await wait(false) && await has());
+await rm(); await wait(true); await W(`w.bw.setSize(700,600)`); await sleep(500); await W(`w.hideOverlay();w.showOverlay('suggest',{x:0,y:0},{items:[]})`); ok('stays through a resize', await shown() && await W('return w.overlay.getBounds().width===w.bw.getContentSize()[0]')); await snap('ask-small.png'); await press(YES); ok('the button removes it', await wait(false) && !await has()); await W(`w.bw.setSize(1360,860)`);
+// two at once, and a click that lands too soon
+await W(`V.r=[];w.ask({icon:'fire',danger:true,title:'One',yes:'Yes'}).then(x=>V.r.push(x));w.ask({icon:'puzzle',title:'Add Example extension?',text:'This file is not signed.',warn:'It can read and change everything on the sites you visit, so it can also identify you.',perms:['storage','tabs','<all_urls>'],yes:'Add extension'}).then(x=>V.r.push(x))`); await sleep(120); await O(`document.querySelector('${YES}').click()`); ok('too early a click does nothing', await shown());
+await sleep(500); await press(YES); await sleep(700); ok('the second waits its turn', await O(`document.querySelector('h2').textContent==='Add Example extension?'`)); await snap('ask-add.png'); await press(NO); await wait(false); ok('each gets its own answer', await W('return V.r.join()') === 'true,false', await W('return V.r'));
+await W(`w.bw.webContents.executeJavaScript("vx.call('burn');0")`); ok('burn asks', await wait(true) && await O(`document.querySelector('h2').textContent==='Burn this session?'`)); await snap('ask-burn.png'); await press(NO); await wait(false);
+// a page with unsaved changes
+const form = async () => { await W(`w.current.leaveOk=0;w.wc.loadURL(a)`, `http://localhost:${P}/form?${Math.random()}`).catch(() => {}); await sleep(300); await tap(20); await sleep(200); }, at = async (p) => { for (let i = 0; i < 40; i++) { if ((await url()).endsWith(p)) return true; await sleep(50); } return false; };
+await v.open(`http://localhost:${P}/first`); await form();
+await tap(80); ok('leaving by a link asks', await wait(true)); await snap('ask-leave.png'); await press(NO); await wait(false); ok('Stay stays', /form/.test(await url()));
+await tap(80); await wait(true); await press(YES); ok('Leave follows the link', await at('/next'), await url());
+await form(); await tap(140); await wait(true); await press(YES); ok('Leave sends the form once, with its button', await at('/post') && posts.join('|') === 'a=1&c=2', posts);
+await form(); await W(`w.go('http://localhost:${P}/typed')`); await wait(true); ok('the address goes back while asking', /form/.test(await W('return w.current.url'))); await press(YES); ok('Leave opens the typed address', await at('/typed'), await url());
+await form(); await W('w.back()'); await wait(true); await press(YES); ok('Leave goes back', await at('/typed'), await url());
+await form(); await v.inTab('window.old=1'); await W('w.reload()'); ok('reload asks', await wait(true)); await press(YES); await wait(false); await sleep(400); ok('and reloads', await v.inTab('!window.old')); await W('w.current.leaveOk=Date.now()'); await v.open('http://localhost:8798/clean');
+await form(); const n = await W('return w.tabs.length'); await W('w.close()'); await wait(true); ok('the tab waits', await W('return w.tabs.length') === n); await press(YES); const t0 = Date.now(); while (await W('return w.tabs.length') === n && Date.now() - t0 < 5000) await sleep(50); if (Date.now() - t0 > 700) console.log('     closing took', Date.now() - t0, 'ms'); ok('Leave closes the tab', await W('return w.tabs.length') === n - 1, await W('return [w.tabs.map(t=>[t.url,t.leaveOk,!!t.redo,!!t.asked]),!!w.asking]'));
+const errs = v.log.join('').split('\n').filter((l) => /uncaught|unhandled|TypeError|ReferenceError/i.test(l)); ok('no errors logged', !errs.length, errs.slice(0, 5));
+clearTimeout(guard); await v.stop(); srv.close(); console.log(bad ? `${bad} FAILED` : 'ask: all passed'); process.exit(bad ? 1 : 0);

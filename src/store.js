@@ -113,7 +113,7 @@ const DEFAULTS = {
   accent: 'vortex', accentColor: '', motion: true, intro: true, sounds: true, soundPack: 'aurora', keyStyle: 'creamy', soundVolume: 50, keySounds: 'all', forceDark: false, showBookmarks: true, wallpaper: 'vortex',
   ramLimit: 0, netLimit: 0, sleepMinutes: 30, gameMode: false,
   gestures: true,
-  yt: { sponsor: true, shorts: false, dark: true, ambient: true, glowAuto: true, glowPower: 60, glowSize: 60, glowColour: 150, dislikes: false, stable: false, voice: false, quality: 'auto', stillWatching: true, autoPip: false, theater: false, focus: false, endCards: false, eq: 'off' },
+  yt: { sponsor: true, shorts: false, dark: true, ambient: true, glowAuto: true, glowPower: 60, glowSize: 160, glowColour: 170, glowBlur: 80, glowSync: 'sync', glowPulse: false, glowShift: 0, dislikes: false, stable: false, voice: false, quality: 'auto', stillWatching: true, autoPip: false, theater: false, focus: false, endCards: false, eq: 'off' },
   panels: ['whatsapp', 'telegram', 'discord', 'instagram', 'claude', 'spotify'],
   workspaces: [{ id: 'main', name: 'Main', icon: 'home' }, { id: 'play', name: 'Gaming', icon: 'game' }, { id: 'work', name: 'Work', icon: 'work' }],
   home: { clock: true, clockFrom: 'place', weather: true, unit: 'c', place: null, dials: true, top: true, hidden: [], news: true, newsTopic: '', newsCountry: '', stats: true, color: '#1d2a4a' }, // new tab page; place null = from the IP

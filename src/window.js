@@ -56,17 +56,19 @@ class Win {
       wc.setWindowOpenHandler(() => ({ action: 'deny' }));
       wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     }
-    this.overlay.webContents.on('blur', () => { if (this.overlayKind !== 'suggest') this.hideOverlay(); });
-    this.bw.on('resize', () => { this.hideOverlay(); this.layout(); });
-    this.bw.on('focus', () => { ctx.last = this; });
+    this.overlay.webContents.on('blur', () => { if (this.overlayKind !== 'suggest' && !this.asking) this.hideOverlay(); });
+    this.bw.on('resize', () => { if (this.asking) this.fitAsk(); else this.hideOverlay(); this.layout(); });
+    this.bw.on('focus', () => { ctx.last = this; if (this.asking) this.overlay.webContents.focus(); });
     this.bw.on('leave-full-screen', () => { const t = this.fsTab; if (t) { this.fsTab = null; t.view?.webContents.executeJavaScript('document.exitFullscreen?.()').catch(() => {}); } this.layout(); });
     this.bw.on('app-command', (_e, c) => { if (c === 'browser-backward') this.back(); if (c === 'browser-forward') this.forward(); });
     this.bw.on('close', () => { if (!this.gone) { ctx.beforeClose(this); this.dispose(); } });
     this.bw.on('closed', () => ctx.closed(this));
+    // shortcut: right after start the engine now and then swaps which page is visible by itself; this puts it back. Drop it once an Electron update stops that.
+    this.recheck = setInterval(() => { if (this.current?.view?.getVisible() === false) this.layout(); }, 1000);
   }
 
   dispose() {
-    this.gone = true;
+    this.gone = true; clearInterval(this.recheck); this.asking?.(false);
     for (const b of this.bars) b.done?.(null);
     for (const t of this.tabs) { t.wc = null; t.view?.webContents?.close(); }
     for (const v of this.panels.values()) v.webContents?.close();
@@ -144,7 +146,7 @@ class Win {
   close(id = this.active) {
     const t = this.tab(id);
     if (!t) return;
-    if (t.view?.webContents) t.view.webContents.close({ waitForBeforeUnload: true }); else this.removed(t);
+    if (t.view?.webContents) this.act(t, () => t.view.webContents.close({ waitForBeforeUnload: true }), () => t.view?.webContents?.close()); else this.removed(t);
   }
 
   removed(t) {
@@ -189,13 +191,24 @@ class Win {
     if (!url) return;
     if (newTab || !this.current) { this.open(url); return; }
     this.current.url = url;
-    this.wc.loadURL(url).catch(() => {});
+    const wc = this.wc; this.act(this.current, () => wc.loadURL(url).catch(() => {}));
     this.wc.focus();
     this.push();
   }
-  back() { const h = this.wc?.navigationHistory; if (h?.canGoBack()) h.goBack(); }
-  forward() { const h = this.wc?.navigationHistory; if (h?.canGoForward()) h.goForward(); }
-  reload(hard) { if (!this.wc) return; if (hard) this.wc.reloadIgnoringCache(); else this.wc.reload(); }
+  back() { const h = this.wc?.navigationHistory; if (h?.canGoBack()) this.act(this.current, () => h.goBack()); }
+  forward() { const h = this.wc?.navigationHistory; if (h?.canGoForward()) this.act(this.current, () => h.goForward()); }
+  reload(hard, t = this.current) { const wc = t?.view?.webContents; if (wc) this.act(t, () => (hard ? wc.reloadIgnoringCache() : wc.reload())); }
+  // Remembered so it can be done again if the page first asks to stay.
+  act(t, run, redo = run) { t.redo = { redo, at: Date.now() }; run(); }
+  // The page needs its answer at once, so it stays until the user has chosen; then what was under way is repeated.
+  async askLeave(t, wc) {
+    const at = Date.now(), own = t.redo && at - t.redo.at < 3000 ? t.redo.redo : null; t.redo = null;
+    t.url = wc.getURL(); this.push(); // the address bar may already show where it was going
+    if (t.asked) return; t.asked = true;
+    const yes = await this.ask({ icon: 'open', title: 'Leave this page?', text: `Changes you made on ${hostOf(t.url) || 'this page'} may not be saved.`, yes: 'Leave', no: 'Stay' });
+    t.asked = false; if (!yes || wc.isDestroyed()) return;
+    t.leaveOk = Date.now(); if (own) own(); else wc.send('leave', at);
+  }
 
   // ---- events from pages ------------------------------------------------
   wire(wc, t) {
@@ -236,8 +249,7 @@ class Win {
     wc.on('unresponsive', () => this.bar({ tab: t.id, key: 'hang', sticky: true, text: 'This page is not responding.', buttons: [['Wait', 0], ['Close it', 1]], done: (v) => v && wc.forcefullyCrashRenderer() }));
     wc.on('responsive', () => this.dropBar('hang', t.id));
     wc.on('will-prevent-unload', (e) => {
-      const r = dialog.showMessageBoxSync(this.bw, { type: 'question', message: 'Leave this page?', detail: 'Changes you made may not be saved.', buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1 });
-      if (r === 0) e.preventDefault();
+      if (Date.now() - t.leaveOk < 5000) { t.leaveOk = 0; e.preventDefault(); } else this.askLeave(t, wc); // preventDefault means: leave
     });
     wc.on('enter-html-full-screen', () => { this.fsTab = t; this.bw.setFullScreen(true); this.layout(); });
     wc.on('leave-html-full-screen', () => { this.fsTab = null; this.bw.setFullScreen(false); this.layout(); });
@@ -361,7 +373,23 @@ class Win {
   }
   closePanel(name) { const v = this.panels.get(name); if (!v) return; this.shownPanels = this.shownPanels.filter((n) => n !== name); this.panels.delete(name); this.bw.contentView.removeChildView(v); v.webContents.close(); this.layout(); this.push(); }
 
+  // ---- questions ----------------------------------------------------------
+  // VORTAX's own dialog, over the whole window. One at a time; resolves true only for the confirm button.
+  ask(d) {
+    const next = () => new Promise((done) => {
+      if (this.gone) { done(false); return; }
+      this.hideOverlay(); this.overlayKind = 'ask';
+      this.asking = (yes) => { this.asking = null; this.hideOverlay(); if (!this.gone) this.wc?.focus(); done(yes); };
+      const { accent, accentColor, motion } = this.ctx.settings;
+      this.fitAsk(); this.bw.contentView.addChildView(this.overlay); this.overlay.setVisible(true);
+      this.overlay.webContents.send('ui-event', 'show', { kind: 'ask', settings: { accent, accentColor, motion }, ...d }); this.overlay.webContents.focus();
+    });
+    return (this.asks = (this.asks || Promise.resolve()).then(next));
+  }
+  fitAsk() { const [width, height] = this.bw.getContentSize(); this.overlay.setBounds({ x: 0, y: 0, width, height }); }
+
   showOverlay(kind, { x, y, width, right }, data) {
+    if (this.asking) return;
     const [w, h] = this.bw.getContentSize();
     const vw = width || 360;
     const left = Math.max(8, Math.min(w - vw - 8, right != null ? right - vw : x));
@@ -373,8 +401,8 @@ class Win {
     this.overlay.webContents.send('ui-event', 'show', { kind, ...data });
     if (kind !== 'suggest') this.overlay.webContents.focus();
   }
-  overlaySize(height) { if (!this.overlayKind) return; const [, h] = this.bw.getContentSize(); this.overlay.setBounds({ ...this.overlayRect, height: Math.max(20, Math.min(h - this.overlayRect.y - 8, Math.ceil(height))) }); }
-  hideOverlay() { if (!this.overlayKind) return; this.overlayKind = null; this.overlay.setVisible(false); this.overlay.webContents.send('ui-event', 'hide'); this.send('overlay-hidden'); }
+  overlaySize(height) { if (!this.overlayKind || this.asking) return; const [, h] = this.bw.getContentSize(); this.overlay.setBounds({ ...this.overlayRect, height: Math.max(20, Math.min(h - this.overlayRect.y - 8, Math.ceil(height))) }); }
+  hideOverlay() { if (this.asking) { this.overlay.webContents.focus(); return; } if (!this.overlayKind) return; this.overlayKind = null; this.overlay.setVisible(false); this.overlay.webContents.send('ui-event', 'hide'); this.send('overlay-hidden'); }
 
   // ---- message bars -----------------------------------------------------
   bar(b) {
@@ -498,7 +526,7 @@ class Win {
     const wss = this.ctx.settings.workspaces;
     Menu.buildFromTemplate([
       { label: 'New tab to the right', click: () => this.open(NEWTAB, { after: t }) },
-      { label: 'Reload', click: () => t.view?.webContents.reload() },
+      { label: 'Reload', click: () => this.reload(false, t) },
       { label: 'Duplicate', click: () => this.open(t.url, { after: t }) },
       { label: t.pinned ? 'Unpin' : 'Pin', click: () => { t.pinned = !t.pinned; this.tabs.sort((a, b) => b.pinned - a.pinned); this.push(); this.ctx.saveSession(); } },
       { label: t.muted ? 'Unmute' : 'Mute', click: () => { t.muted = !t.muted; t.view?.webContents.setAudioMuted(t.muted); this.push(); } },
@@ -514,6 +542,7 @@ class Win {
 
   keys(wc) {
     wc.on('before-input-event', (e, i) => {
+      if (this.asking) { if (wc !== this.overlay.webContents) e.preventDefault(); return; }
       if (i.type !== 'keyDown') return;
       if (this.shortcut(i)) e.preventDefault();
     });

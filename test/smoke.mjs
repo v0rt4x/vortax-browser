@@ -62,6 +62,8 @@ await pg('set', { home: { news: false, weather: false } }); ok('page settings me
 // Google's refusal page offers the way in, and the offer leaves with the page
 const nav = (u) => W(`w.current.view.webContents.emit('did-navigate',{},a);return w.bars.filter(b=>b.key==='gsignin').length`, u);
 ok('refused Google sign-in offers the import', await nav('https://accounts.google.com/v3/signin/rejected?x=1') === 1 && await nav('https://accounts.google.com/v3/signin/identifier') === 0 && await nav('https://evil.test/https://accounts.google.com/signin/rejected') === 0);
+// the engine can swap which page is visible
+await W(`const o=w.tabs.find(t=>t.view&&t!==w.current);w.current.view.setVisible(false);o?.view.setVisible(true)`); await sleep(1300); ok('the active page comes back by itself', await W(`return w.tabs.every(t=>!t.view||t.view.getVisible()===(t===w.current))`));
 // ad blocker switch
 ok('blocker is on by default', await W(`return V.settings.adblock&&!!V.ctx.blocker.check('https://securepubads.g.doubleclick.net/tag/js/gpt.js','script','https://example.com/',1)`));
 await W(`V.setSettings({adblock:false})`); ok('blocker can be turned off', await W(`return V.ctx.blocker.check('https://securepubads.g.doubleclick.net/tag/js/gpt.js','script','https://example.com/',1)===null`)); await W(`V.setSettings({adblock:true,adblockOff:['example.com']})`); ok('or for one site', await W(`return !V.ctx.blocker.isOn('https://www.example.com/')&&V.ctx.blocker.isOn('https://other.com/')`));

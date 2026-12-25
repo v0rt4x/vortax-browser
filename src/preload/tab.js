@@ -22,6 +22,22 @@ if (location.protocol === 'vortax:') {
   adblock();
   if (top) { passwords(); }
   gestures();
+  if (top) leaving();
+}
+
+// When the page asks to stay and the user leaves anyway, repeats what the page itself was doing.
+function leaving() {
+  let last = null;
+  window.navigation?.addEventListener('navigate', (e) => {
+    if (e.hashChange || e.downloadRequest != null) return;
+    const { url, key } = e.destination, type = e.navigationType, from = e.sourceElement, form = from instanceof HTMLFormElement ? from : from?.form;
+    last = { at: Date.now(), redo: () => {
+      if (type === 'reload') location.reload(); else if (type === 'traverse') window.navigation.traverseTo(key);
+      else if (e.formData) form?.requestSubmit(from === form ? undefined : from);
+      else if (type === 'replace') location.replace(url); else location.href = url;
+    } };
+  });
+  ipcRenderer.on('leave', (_e, at) => { if (last && Math.abs(at - last.at) < 3000) last.redo(); });
 }
 
 function adblock() {

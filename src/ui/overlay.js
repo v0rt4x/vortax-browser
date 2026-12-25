@@ -31,6 +31,7 @@ function shield() {
       s.adblock && D.host && !/^(newtab|settings|history|bookmarks|downloads|extensions|passwords|import)$/.test(D.host) && row(`Block ads on ${D.host.replace(/^www\./, '')}`, `${D.blocked} blocked on this page`, toggle(D.adblock, () => { D.adblock = !D.adblock; call('site'); })))));
 }
 
+const LOOKS = { Natural: { glowPower: 60, glowSize: 160, glowBlur: 80, glowColour: 120 }, Vivid: { glowPower: 85, glowSize: 220, glowBlur: 70, glowColour: 220 }, Cinema: { glowPower: 45, glowSize: 320, glowBlur: 100, glowColour: 140 }, Neon: { glowPower: 80, glowSize: 120, glowBlur: 30, glowColour: 300 } };
 function youtube() {
   const s = D.settings, y = s.yt, st = D.state || { rate: 1, boost: 1 };
   const run = async (name, value) => { const r = await call('yt', { name, value }); if (r) { D.state = r; } };
@@ -44,7 +45,7 @@ function youtube() {
     play: () => [
       el('div', { className: 'grid' }, act('pip', 'pip', 'Pop out'), act('frame', 'shot', 'Save frame'), act('loop', 'reload', 'Loop', st.loop), act('ab', 'split', ['Repeat part', 'Set end', 'Stop part'][st.ab || 0], st.ab)),
       slider('Speed', 0.25, 4, 0.05, st.rate, (v) => `${+v.toFixed(2)}x`, (v) => run('rate', v)),
-      row('Quality', 'Used for every video when the video offers it', pick([['auto', 'Automatic'], ['highres', 'Highest'], ['hd2160', '4K'], ['hd1440', '1440p'], ['hd1080', '1080p'], ['hd720', '720p'], ['large', '480p'], ['small', '240p']], y.quality, (v) => sy({ quality: v }))),
+      row('Quality', `Used for every video, up to the best it offers${st.playing ? `. Now ${st.playing}p` : ''}`, pick([['auto', 'Automatic'], ['highres', 'Highest'], ['hd2160', '4K'], ['hd1440', '1440p'], ['hd1080', '1080p'], ['hd720', '720p'], ['large', '480p'], ['small', '240p']], y.quality, (v) => sy({ quality: v }))),
       st.subs?.length > 0 && row('Subtitles', null, pick([['', 'Off'], ...st.subs.map((x) => [`${x.code}|${x.kind}`, x.name])], st.sub, (v) => { st.sub = v; run('subs', v); })),
       row('Keep watching in other tabs', 'The video pops out when you switch tab', toggle(y.autoPip, (v) => sy({ autoPip: v }))),
       row('Skip sponsors and intros', 'Uses SponsorBlock', toggle(y.sponsor, (v) => sy({ sponsor: v }))),
@@ -54,7 +55,11 @@ function youtube() {
     light: () => [
       row('Ambient light', 'The video lights up the page, and fills the black bars in theatre and full screen', toggle(y.ambient, (v) => { sy({ ambient: v }); youtube(); })),
       y.ambient && el('div', { className: 'pills', style: 'padding-bottom:12px' }, [[true, 'Automatic'], [false, 'My settings']].map(([v, t]) => el('button', { className: y.glowAuto === v ? 'on' : '', onclick: () => { sy({ glowAuto: v }); youtube(); } }, t)), y.glowAuto && el('p', { style: 'width:100%' }, 'Follows each scene by itself: brightness, colour, size and black bars.')),
-      ...(y.ambient && !y.glowAuto ? [slider('Brightness', 10, 100, 5, y.glowPower, pct, () => {}, (v) => sy({ glowPower: v })), slider('Spread', 20, 160, 10, y.glowSize, (v) => `${v}px`, () => {}, (v) => sy({ glowSize: v })), slider('Colour', 50, 300, 10, y.glowColour, pct, () => {}, (v) => sy({ glowColour: v }))] : []),
+      ...(y.ambient && !y.glowAuto ? [el('div', { className: 'pills', style: 'padding-bottom:12px' }, Object.entries(LOOKS).map(([n, l]) => el('button', { className: Object.keys(l).every((k) => y[k] === l[k]) ? 'on' : '', onclick: () => { sy(l); youtube(); } }, n))),
+        slider('Brightness', 10, 100, 5, y.glowPower, pct, () => {}, (v) => sy({ glowPower: v })), slider('Reach', 20, 400, 10, y.glowSize, (v) => `${v}px`, () => {}, (v) => sy({ glowSize: v })), slider('Softness', 0, 100, 5, y.glowBlur, pct, () => {}, (v) => sy({ glowBlur: v })), slider('Colour', 50, 300, 10, y.glowColour, pct, () => {}, (v) => sy({ glowColour: v }))] : []),
+      y.ambient && row('Follow the video', null, pick([['sync', 'In sync'], ['smooth', 'Smooth'], ['dreamy', 'Dreamy']], y.glowSync, (v) => sy({ glowSync: v }))),
+      y.ambient && row('Pulse with the music', 'The light swells with the bass', toggle(y.glowPulse, (v) => sy({ glowPulse: v }))),
+      y.ambient && slider('Change the colours', 0, 350, 10, y.glowShift, (v) => (v ? `${v}°` : 'Off'), () => {}, (v) => sy({ glowShift: v })),
       el('h3', {}, 'This video\'s picture'), tune('brightness', 'Brightness'), tune('contrast', 'Contrast'), tune('saturate', 'Colour'),
       st.picture && el('button', { className: 'btn', onclick: async () => { await run('picture', null); youtube(); } }, 'Reset picture')],
     sound: () => [
@@ -132,12 +137,28 @@ function extensions() {
     el('div', { className: 'ends' }, el('button', { className: 'btn', onclick: () => call('show', 'extensions') }, 'Manage extensions'))));
 }
 
+function ask() {
+  const shown = performance.now(), done = (yes) => call('asked', yes);
+  const no = el('button', { className: 'btn', onclick: () => done(false) }, D.no || 'Cancel');
+  const pic = () => el('span', { className: 'orb', style: `--c:var(--${D.danger ? 'bad' : 'a'})`, html: icon(D.icon, 23) });
+  box.replaceChildren(el('div', { className: 'pad', role: 'alertdialog', ariaModal: 'true' },
+    el('div', { className: 'head' }, D.image ? el('img', { src: D.image, alt: '', width: 44, height: 44, onerror: (e) => e.target.replaceWith(pic()) }) : pic(), el('h2', { id: 'q' }, D.title)),
+    el('div', { id: 'why' }, D.text && el('p', { className: 'say' }, D.text), D.warn && el('p', { className: 'say warn' }, D.warn),
+      D.perms && el('div', { className: 'perms' }, el('h3', {}, D.perms.length ? 'Permissions' : 'It asks for no special permissions'), D.perms.slice(0, 14).map((x) => el('span', {}, x)), D.perms.length > 14 && el('span', {}, `and ${D.perms.length - 14} more`))),
+    // a click already on its way to the page must not confirm
+    el('div', { className: 'ends' }, no, el('button', { className: `btn ${D.danger ? 'bad' : 'main'}`, onclick: () => { if (performance.now() - shown > 400) done(true); } }, D.yes))));
+  const card = box.firstChild; card.setAttribute('aria-labelledby', 'q'); card.setAttribute('aria-describedby', 'why'); no.focus();
+}
+document.addEventListener('mousedown', (e) => { if (kind === 'ask' && !box.contains(e.target)) call('asked', false); });
+
 new ResizeObserver(() => { if (kind) call('overlaySize', box.offsetHeight); }).observe(box);
-addEventListener('keydown', (e) => { if (e.key === 'Escape') call('hideOverlay'); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (kind === 'ask') call('asked', false); else call('hideOverlay'); } });
 vx.on(async (name, d) => {
   if (name === 'show') {
     const same = kind === d.kind; kind = d.kind; D = d; clearInterval(timer);
     if (d.settings) { applyLook(d.settings); document.body.className = d.settings.motion ? '' : 'still'; }
+    document.body.classList.toggle('ask', kind === 'ask');
+    if (kind === 'ask') ask();
     if (kind === 'suggest') suggest(d);
     if (kind === 'shield') { box.replaceChildren(); shield(); }
     if (kind === 'youtube') { D.state = await call('yt', { name: 'state' }); youtube(); }

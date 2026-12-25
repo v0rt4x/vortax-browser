@@ -34,10 +34,9 @@ function inject(opts) {
       o.endCards && '#movie_player .ytp-ce-element,#movie_player .iv-branding,#movie_player .ytp-cards-teaser,#movie_player .ytp-fullscreen-grid',
       o.ambient && '#cinematics',
     ].filter(Boolean).join(',');
-    const spread = o.glowSize;
     style.textContent = `${hide}{display:none!important}
-      #vtx-glow{position:absolute;pointer-events:none;inset:${-spread}px;width:calc(100% + ${2 * spread}px);height:calc(100% + ${2 * spread}px);filter:blur(${Math.round(spread * 0.8) + 8}px) saturate(${o.glowColour}%);opacity:${o.glowPower / 100};z-index:-1}
-      #movie_player>#vtx-glow{inset:-6%;width:112%;height:112%;z-index:0}
+      #vtx-glow{position:absolute;pointer-events:none;z-index:-1}#movie_player>#vtx-glow{z-index:0}
+      ${o.ambient ? 'ytd-page-manager{overflow-x:clip}html[dark] ytd-watch-metadata #title,html[dark] ytd-watch-metadata #owner{text-shadow:0 0 6px #000b,0 1px 2px #000b}' : ''}
       ${o.ambient ? 'ytd-watch-flexy #below,ytd-watch-flexy #secondary{position:relative;z-index:1}' : ''}
       #movie_player.vtx-audio video{opacity:0}#movie_player.vtx-audio .html5-video-container{background:var(--vtx-art) center/contain no-repeat;width:100%;height:100%}
       video.vtx-tuned{filter:var(--vtx-filter)}`;
@@ -50,9 +49,9 @@ function inject(opts) {
   // On automatic, each picture is measured: dark scenes glow more, bright ones
   // less, dull colours are lifted, cuts switch at once, and black bars baked
   // into the video are left out.
-  let glowAt = 0;
+  let measured = 0, armed = null, dirty = false, beat = 0, level = null;
   const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); probe.canvas.width = 32; probe.canvas.height = 18;
-  const auto = { power: 0.6, colour: 1.5, last: null, crop: [0, 0] };
+  const auto = { power: 0.7, colour: 1.7, last: null, crop: [0, 0] };
   const measure = () => {
     const d = probe.getImageData(0, 0, 32, 18).data, rows = new Array(18).fill(0), cols = new Array(32).fill(0);
     let lum = 0, sat = 0, lit = 0, diff = 0;
@@ -67,36 +66,44 @@ function inject(opts) {
     auto.crop = [bar(cols), bar(rows)];
     lum /= 576 * 255; sat = lit ? sat / lit : 0;
     const hour = new Date().getHours(), night = hour >= 22 || hour < 6 ? 0.85 : 1;
-    const cut = diff / 576 > 28, ease = cut ? 1 : 0.08;
-    auto.power += (Math.min(0.9, 0.42 + 0.5 * (1 - lum)) * night - auto.power) * ease;
-    auto.colour += ((sat < 0.06 ? 1 : 2.3 - 1.2 * Math.min(1, sat)) - auto.colour) * ease; // grey films stay grey
-    return cut;
+    const ease = diff / 576 > 28 ? 1 : 0.2; // a cut switches at once
+    auto.power += ((0.5 + 0.45 * (1 - lum)) * night - auto.power) * ease;
+    auto.colour += ((sat < 0.06 ? 1 : 2.6 - 1.2 * Math.min(1, sat)) - auto.colour) * ease; // grey films stay grey
+  };
+  const dress = (c, inside) => {
+    const s = o.glowAuto ? Math.round(Math.min(320, Math.max(60, (video()?.clientWidth || 800) * 0.2)) / 10) * 10 : o.glowSize, soft = o.glowAuto ? 80 : o.glowBlur;
+    const power = (o.glowAuto ? auto.power : o.glowPower / 100) * (o.glowPulse ? 0.55 + 0.65 * beat : 1);
+    c.style.inset = inside ? '-6%' : `${-s}px`; c.style.width = c.style.height = inside ? '112%' : `calc(100% + ${2 * s}px)`;
+    c.style.opacity = Math.min(1, power).toFixed(3);
+    c.style.filter = `blur(${Math.round(s * (0.05 + soft / 160)) + 4}px) saturate(${o.glowAuto ? auto.colour.toFixed(2) : o.glowColour / 100})${o.glowShift ? ` hue-rotate(${o.glowShift}deg)` : ''}`;
+  };
+  // Bass of the sound, eased so the light swells and never flickers.
+  const listen = () => {
+    if (!level || ctx.state !== 'running') { beat += (0.7 - beat) * 0.05; return; }
+    level.getByteFrequencyData(level.vtx); const now = (level.vtx[1] + level.vtx[2] + level.vtx[3]) / 765;
+    beat += (now - beat) * (now > beat ? 0.25 : 0.06);
   };
   const glow = (now) => {
     raf = requestAnimationFrame(glow);
-    if (now - glowAt < 80 || document.hidden) return;
-    glowAt = now;
-    const v = video();
+    if (document.hidden) return;
+    const v = video(), full = document.fullscreenElement;
     let c = document.getElementById('vtx-glow');
-    const wide = document.fullscreenElement || document.querySelector('ytd-watch-flexy[theater]:not([hidden])');
-    const host = wide ? player() : document.querySelector('ytd-watch-flexy:not([hidden]) #player-container-inner, ytd-watch-flexy:not([hidden]) #player-container');
+    const host = full ? player() : document.querySelector('ytd-watch-flexy[theater]:not([hidden]) #full-bleed-container, ytd-watch-flexy:not([theater]):not([hidden]) #player-container-inner, ytd-watch-flexy:not([theater]):not([hidden]) #player-container');
     if (!host || !v || location.pathname !== '/watch') { c?.remove(); return; }
+    // Drawn once for each picture the video shows, so the light never lags behind it.
+    if (armed !== v) { armed = v; const next = () => { dirty = true; if (armed === v) v.requestVideoFrameCallback(next); }; next(); }
     const fresh = !c || c.parentElement !== host;
-    if (fresh) { c?.remove(); c = document.createElement('canvas'); c.id = 'vtx-glow'; c.width = 32; c.height = 18; if (!wide) { host.style.position = 'relative'; host.style.zIndex = '0'; } host.prepend(c); }
-    if (v.paused && !fresh && c.done === v.currentTime) return;
-    c.done = v.currentTime;
+    if (fresh) { c?.remove(); c = document.createElement('canvas'); c.id = 'vtx-glow'; c.width = 64; c.height = 36; if (!full) { host.style.position = 'relative'; host.style.zIndex = '0'; } host.prepend(c); }
+    if (o.glowPulse) listen(); else if (!dirty && !fresh) return;
     try {
-      probe.drawImage(v, 0, 0, 32, 18);
-      const cut = o.glowAuto && measure(), [x, y] = o.glowAuto ? auto.crop : [0, 0], g = c.getContext('2d');
-      g.globalAlpha = fresh || cut ? 1 : 0.22; g.drawImage(probe.canvas, x, y, 32 - 2 * x, 18 - 2 * y, 0, 0, 32, 18);
-      if (o.glowAuto) {
-        const s = Math.round(Math.min(150, Math.max(40, v.clientWidth * 0.09)) / 10) * 10;
-        c.style.opacity = auto.power.toFixed(3); c.style.filter = `blur(${Math.round(s * 0.8) + 8}px) saturate(${auto.colour.toFixed(2)})`;
-        if (!wide) { c.style.inset = `${-s}px`; c.style.width = c.style.height = `calc(100% + ${2 * s}px)`; }
-      } else if (c.style.length) c.removeAttribute('style');
+      if (o.glowAuto && (fresh || now - measured > 200)) { measured = now; probe.drawImage(v, 0, 0, 32, 18); measure(); }
+      dress(c, !!full); if (!dirty && !fresh) return;
+      const [x, y] = o.glowAuto ? auto.crop : [0, 0], w = v.videoWidth / 32, h = v.videoHeight / 18, g = c.getContext('2d');
+      g.imageSmoothingQuality = 'medium'; g.globalAlpha = fresh ? 1 : { smooth: 0.2, dreamy: 0.04 }[o.glowSync] || 1;
+      g.drawImage(v, x * w, y * h, v.videoWidth - 2 * x * w, v.videoHeight - 2 * y * h, 0, 0, 64, 36); dirty = false;
     } catch {}
   };
-  const light = () => { cancelAnimationFrame(raf); if (o.ambient) raf = requestAnimationFrame(glow); else document.getElementById('vtx-glow')?.remove(); };
+  const light = () => { cancelAnimationFrame(raf); dirty = true; if (o.ambient) raf = requestAnimationFrame(glow); else { armed = null; document.getElementById('vtx-glow')?.remove(); } };
   light();
 
   // Sound: equaliser, loudness levelling and boost. The audio graph is only
@@ -106,12 +113,13 @@ function inject(opts) {
   const wired = new WeakSet();
   const tune = () => {
     const m = video();
-    if (!m || (!nodes && boost === 1 && o.eq === 'off' && !o.stable && !o.voice)) return;
+    if (!m || (!nodes && boost === 1 && o.eq === 'off' && !o.stable && !o.voice && !(o.ambient && o.glowPulse))) return;
     if (!ctx) {
       ctx = new AudioContext(); gain = ctx.createGain();
       const f = (type, frequency) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = frequency; return b; };
       nodes = [f('lowshelf', 160), f('peaking', 1800), f('highshelf', 6000), ctx.createDynamicsCompressor()];
       nodes[0].connect(nodes[1]).connect(nodes[2]).connect(nodes[3]).connect(gain).connect(ctx.destination);
+      level = ctx.createAnalyser(); level.fftSize = 512; level.vtx = new Uint8Array(level.frequencyBinCount); nodes[2].connect(level);
     }
     const go = () => {
       if (ctx.state !== 'running') return;
@@ -125,7 +133,17 @@ function inject(opts) {
   };
 
   let fadeFrom = null, audioOnly = false, pic = null, ab = [], sleepAt = 0, awayPip = false;
-  const quality = () => { const p = player(), q = audioOnly ? 'tiny' : o.quality; if ((q !== 'auto' || audioOnly) && p?.setPlaybackQualityRange) try { p.setPlaybackQualityRange(q, q); } catch {} };
+  // The best quality on offer up to the chosen one. Ones YouTube sells separately are not playable and are passed over.
+  const ORDER = ['highres', 'hd2880', 'hd2160', 'hd1440', 'hd1080', 'hd720', 'large', 'medium', 'small', 'tiny'];
+  const quality = () => {
+    const p = player(), want = audioOnly ? 'tiny' : o.quality; if (want === 'auto') return true;
+    if (!p?.setPlaybackQualityRange || p.classList.contains('ad-showing')) return false;
+    try {
+      const data = p.getAvailableQualityData?.() || [], has = (data.length ? data.filter((x) => x.isPlayable !== false).map((x) => x.quality) : p.getAvailableQualityLevels?.() || []).filter((x) => ORDER.includes(x)).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+      const q = has.find((x) => ORDER.indexOf(x) >= ORDER.indexOf(want)) || has.at(-1); if (q) { p.setPlaybackQualityRange(q, q); return true; }
+    } catch {}
+    return false;
+  };
   const look = () => {
     const p = player(), m = video(); if (!p || !m) return;
     p.classList.toggle('vtx-audio', audioOnly);
@@ -159,17 +177,21 @@ function inject(opts) {
     }
   };
   document.addEventListener('timeupdate', onTime, true);
-  document.addEventListener('loadeddata', (e) => { if (e.target === video()) { quality(); if (rate !== 1) e.target.playbackRate = rate; e.target.loop = loop; ab = []; look(); tune(); theater(); } }, true);
+  document.addEventListener('loadeddata', (e) => { if (e.target === video()) { if (rate !== 1) e.target.playbackRate = rate; e.target.loop = loop; ab = []; look(); tune(); theater(); } }, true);
   document.addEventListener('playing', skipAd, true);
   document.addEventListener('playing', tune, true);
+  // The first video can start before this script does, and its quality list comes later still: try until it takes, once per video,
+  // so a quality chosen by hand in the player stays.
+  let picked = '';
+  const settle = () => { const id = new URLSearchParams(location.search).get('v') || location.pathname, m = video(); if (picked === id || !m || m.readyState < 2 || m.paused) return; tune(); if (quality()) picked = id; };
   setInterval(() => {
-    skipAd(); dark();
+    skipAd(); dark(); settle();
     if (sleepAt && Date.now() > sleepAt - 8000) { const m = video(); if (m && Date.now() < sleepAt) { fadeFrom ??= m.volume; m.volume = Math.max(0, fadeFrom * (sleepAt - Date.now()) / 8000); } else { sleepAt = 0; if (m) { m.pause(); if (fadeFrom != null) m.volume = fadeFrom; } fadeFrom = null; } }
     if (o.stillWatching) { const b = document.querySelector('yt-confirm-dialog-renderer #confirm-button button, ytmusic-you-there-renderer button'); if (b && b.offsetParent && video()?.paused) b.click(); }
   }, 1000);
 
   window[KEY] = {
-    set(n) { o = n; css(); dark(); quality(); light(); tune(); theater(); },
+    set(n) { const q = o.quality; o = n; css(); dark(); if (n.quality !== q) { if (n.quality === 'auto') try { player().setPlaybackQualityRange('auto', 'auto'); } catch {} quality(); } light(); tune(); theater(); },
     away() { const m = video(); if (m && !m.paused && !document.pictureInPictureElement) m.requestPictureInPicture().then(() => { awayPip = true; }).catch(() => {}); },
     home() { if (awayPip && document.pictureInPictureElement) document.exitPictureInPicture(); awayPip = false; },
     segments(id, list) { if (new URLSearchParams(location.search).get('v') === id) { if (segId !== id) segId = id; segs = list; } },
@@ -187,7 +209,7 @@ function inject(opts) {
       if (name === 'picture') { pic = v; look(); }
       if (name === 'subs') { subSet(v); return null; }
       if (name === 'frame') { const c = document.createElement('canvas'); c.width = m.videoWidth; c.height = m.videoHeight; c.getContext('2d').drawImage(m, 0, 0); return c.toDataURL('image/png'); }
-      return { rate: m.playbackRate, boost, loop, audio: audioOnly, ab: ab.length, sleep: sleepAt ? Math.ceil((sleepAt - Date.now()) / 60000) : 0, picture: pic, subs: subList(), sub: subNow() };
+      return { rate: m.playbackRate, boost, loop, audio: audioOnly, ab: ab.length, sleep: sleepAt ? Math.ceil((sleepAt - Date.now()) / 60000) : 0, picture: pic, subs: subList(), sub: subNow(), playing: m.videoHeight };
     },
   };
   Object.defineProperty(window, KEY, { enumerable: false });
