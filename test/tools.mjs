@@ -15,7 +15,8 @@ const vis = () => W(`return w.tabs.filter(t=>t.view?.getVisible()).map(t=>({id:t
 await sleep(1200);
 
 // a new tab is ready for typing
-const typing = () => W(`return w.bw.webContents.isFocused()&&!w.wc.isFocused()&&await w.bw.webContents.executeJavaScript("document.activeElement.id==='addr'")`);
+// while another program is in front nothing here has the keyboard; the address bar must still be next in line
+const typing = () => W(`const front=w.bw.isFocused();if(!front)console.log('note: another program was in front');return (w.bw.webContents.isFocused()||!front)&&!w.wc.isFocused()&&await w.bw.webContents.executeJavaScript("document.activeElement.id==='addr'")`);
 ok('first window: typing goes to the address bar', await ui(`document.activeElement.id==='addr'`) && !await W('return w.wc.isFocused()')); // the window itself may start behind another program's
 await v.open(A, 8000); await ui(`document.getElementById('new').click()`); await sleep(900); ok('plus button: typing starts at once', await typing());
 for (const c of 'hey') await W(`w.bw.webContents.sendInputEvent({type:'char',keyCode:a})`, c); await sleep(300); ok('and the letters arrive', await ui(`document.getElementById('addr').value==='hey'`)); await W('w.hideOverlay()');
@@ -79,4 +80,5 @@ f = await film({ id: screen, sound: true, fps: 60 }, async () => { await ui(`doc
 await W(`w.bars=[];w.push()`); await ui(`vx.call('recStart',{id:'window:1:0'})`); ok('a window that is gone gives a message', await W(`return /closed or minimised/.test(w.bars[0]?.text)&&!w.rec`));
 ok('web pages cannot use the recorder', await v.inTab(`typeof vx==='undefined'||vx.call('recStart',{id:'tab'}).then(()=>false,()=>true)`) && !await W('return !!w.rec'));
 const errs = v.log.join('').split('\n').filter((x) => /uncaught|unhandled|TypeError|ReferenceError/i.test(x)); ok('no errors logged', !errs.length, errs.slice(0, 5));
+if (v.log.join('').includes('another program was in front')) console.log('note: another program was in front for part of this');
 clearTimeout(guard); await v.stop(); srv.close(); console.log(bad ? `${bad} FAILED` : 'all passed'); process.exit(bad ? 1 : 0);
