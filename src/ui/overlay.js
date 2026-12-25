@@ -148,6 +148,36 @@ async function tabs() {
 document.documentElement.addEventListener('pointerenter', () => { if (kind === 'tabs') call('peekKeep'); });
 document.documentElement.addEventListener('pointerleave', () => { if (kind === 'tabs') call('peekEnd'); });
 
+// ---- main menu: the logo opens a tab, the places you go circle around it, then tools for this page
+const AROUND = [['history', 'clock', 'History', 'Ctrl+H'], ['bookmarks', 'star', 'Bookmarks'], ['downloads', 'down', 'Downloads', 'Ctrl+J'], ['passwords', 'key', 'Passwords'], ['settings', 'gear', 'Settings'], ['extensions', 'puzzle', 'Extensions'], ['private', 'mask', 'Private', 'Ctrl+Shift+N'], ['window', 'win', 'New window', 'Ctrl+N']];
+const HERE = [['find', 'search', 'Find', 'Ctrl+F'], ['split', 'split', 'Split view', 'Ctrl+Shift+E'], ['record', 'rec', 'Record'], ['snapshot', 'shot', 'Snapshot', 'Ctrl+Shift+S'], ['pip', 'pip', 'Pop out video', 'Alt+P'], ['print', 'print', 'Print', 'Ctrl+P']];
+const REST = [['tab', 'plus', 'New tab', 'Ctrl+T'], ['control', 'gauge', 'Memory and processor'], ['burn', 'fire', 'Burn this session', 'Ctrl+Shift+Delete'], ['exit', 'power', 'Close VORTAX']];
+function menu() {
+  const run = (id) => call('act', id), tip = (x) => x[2] + (x[3] ? ` (${x[3]})` : '');
+  const say = el('p', { className: 'say1', ariaHidden: 'true' }), tell = (x) => say.replaceChildren(el('b', {}, x[2]), x[3] ? el('kbd', {}, x[3]) : ''), first = REST[0];
+  const button = (x, cls, ...kids) => el('button', { className: cls, title: '', ariaLabel: tip(x), onclick: () => run(x[0]), onpointerenter: () => tell(x), onfocus: () => tell(x), onpointerleave: () => tell(first) }, ...kids);
+  const orbit = el('div', { className: 'orbit' }, el('div', { className: 'ring' }, AROUND.map((x, i) => { const a = (i / AROUND.length) * 2 * Math.PI - Math.PI / 2; return el('span', { className: 'at', style: `left:${50 + 39 * Math.cos(a)}%;top:${50 + 39 * Math.sin(a)}%` }, button(x, `moon${x[0] === 'private' ? ' dusk' : ''}`, el('i', { html: icon(x[1], 20) }), el('span', {}, x[2]))); })),
+    button(first, 'core', el('img', { src: '/icon.png', alt: '' }), el('i', { html: icon('plus', 22) })));
+  const zoomed = el('b', { role: 'status' }, `${D.zoom}%`), zoom = (d) => async () => { zoomed.textContent = `${await call('zoom', d)}%`; };
+  const body = el('div', {}, orbit, say, el('div', { className: 'here' }, HERE.map((x) => button(x, '', el('i', { html: icon(x[1], 18) }), x[2]))),
+    el('div', { className: 'foot' }, el('div', { className: 'zoom', role: 'group', ariaLabel: 'Page zoom' }, el('button', { title: 'Zoom out', ariaLabel: 'Zoom out', html: icon('minus', 15), onclick: zoom(-1) }), el('button', { title: 'Back to 100%', ariaLabel: 'Reset zoom', onclick: zoom(0) }, zoomed), el('button', { title: 'Zoom in', ariaLabel: 'Zoom in', html: icon('plus', 15), onclick: zoom(1) })),
+      button(REST[1], 'mini', el('i', { html: icon('gauge', 18) })), button(REST[2], 'mini hotly', el('i', { html: icon('fire', 18) })), button(REST[3], 'mini', el('i', { html: icon('power', 18) }))));
+  const found = el('div', { className: 'sug', hidden: true }), all = [first, ...AROUND, ...HERE, ...REST.slice(1)]; let hits = [], at = 0;
+  const mark = () => [...found.children].forEach((b, i) => b.classList.toggle('on', i === at));
+  const ask = el('input', { type: 'text', placeholder: 'What do you want to do?', ariaLabel: 'Search the menu', spellcheck: false, oninput: () => {
+    const q = ask.value.trim().toLowerCase(); hits = q ? all.filter((x) => `${x[2]} ${x[0]}`.toLowerCase().includes(q)) : []; at = 0; body.hidden = !!q; found.hidden = !q;
+    found.replaceChildren(...(hits.length ? hits.map((x) => el('button', { onclick: () => run(x[0]) }, el('span', { html: icon(x[1], 17), style: 'display:grid' }), el('span', { className: 't' }, x[2]), el('span', { className: 'u' }), x[3] && el('kbd', {}, x[3]))) : [el('p', { className: 'hint' }, 'Nothing here does that.')])); mark();
+  }, onkeydown: (e) => { const d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (hits.length && d) { e.preventDefault(); e.stopPropagation(); at = (at + d + hits.length) % hits.length; mark(); } else if (e.key === 'Enter' && hits[at]) run(hits[at][0]); } });
+  box.replaceChildren(el('div', { className: 'pad deck' }, el('label', { className: 'ask1' }, el('span', { html: icon('search', 16) }), ask), found, body)); tell(first); ask.focus();
+}
+// Arrow keys go to the nearest button that way.
+addEventListener('keydown', (e) => {
+  const v = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], from = document.activeElement; if (kind !== 'menu' || !v || (from.tagName === 'INPUT' && v[0])) return;
+  const mid = (n) => { const r = n.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, [x, y] = mid(from);
+  const to = [...box.querySelectorAll('button,input')].filter((n) => n !== from && n.offsetWidth).map((n) => { const [a, b] = mid(n), along = (a - x) * v[0] + (b - y) * v[1], off = Math.abs((a - x) * v[1]) + Math.abs((b - y) * v[0]); return { n, d: along > 4 ? along + 2 * off : Infinity }; }).sort((a, b) => a.d - b.d)[0];
+  if (to && to.d < Infinity) { e.preventDefault(); to.n.focus(); }
+});
+
 // ---- split view: a small map of the pages, and what else could be there
 function split(s = D.split) {
   if (kind !== 'split') return;
@@ -222,6 +252,7 @@ vx.on(async (name, d) => {
     if (kind === 'control') { box.replaceChildren(); control(d.metrics); timer = setInterval(control, 1500); }
     if (kind === 'tabs') { if (!same) box.replaceChildren(); tabs(); }
     if (kind === 'split') split();
+    if (kind === 'menu') menu();
     if (kind === 'record') record();
     if (!same) { box.classList.remove('in'); void box.offsetWidth; box.classList.add('in'); }
     fit();

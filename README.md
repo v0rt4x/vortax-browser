@@ -55,6 +55,7 @@ One-click import from **Opera GX, Opera, Chrome, Edge, Brave, Vivaldi, Chromium 
 - Built-in **side panel** for your apps (WhatsApp, Telegram, Discord, Instagram, Spotify, ChatGPT, Claude and more) with real logos. Open several at once and drag their edges to resize.
 - **New tab page you control**: clock, weather and news for your IP's location or a place you choose, your own shortcuts, and nine backgrounds including your own picture or colour.
 - **Themes** — preset accent colours plus **your own custom colour by hex code**.
+- **A menu of its own**: the logo opens a tab, your places circle around it, and typing finds any action.
 - **Split view your way**: up to six pages at once, side by side, stacked, in a grid or with one large. Choose which tabs, drag them to swap places and drag the edges to resize.
 - **Workspaces**: rest the mouse on one to see pictures of its tabs, right-click it to close them all.
 - **Screen recorder**: record a tab, a window or the whole screen, with sound and your microphone, at 30 or 60 frames a second. Pause any time; videos go to `Videos\VORTAX`.

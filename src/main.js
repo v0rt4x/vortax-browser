@@ -514,6 +514,13 @@ function suggest(q) {
 }
 const siteLogins = (url) => { const d = getDomain(url) || hostOf(url); return vault.items.filter((i) => (getDomain(i.origin) || hostOf(i.origin)) === d && (i.origin.startsWith('https:') ? url.startsWith('https:') : true)); };
 
+// What the main menu can do; its looks and words are in ui/overlay.js.
+const acts = {
+  tab: (w) => w.open(), window: () => ctx.newWindow().open(), private: () => ctx.newWindow({ priv: true }).open(), exit: () => app.quit(), burn: (w) => burn(w),
+  ...Object.fromEntries(['history', 'bookmarks', 'downloads', 'extensions', 'passwords', 'settings'].map((p) => [p, (w) => w.show(p)])),
+  find: (w) => { w.bw.webContents.focus(); w.send('find'); }, print: (w) => w.wc?.print(), snapshot: (w) => w.snapshot(), pip: (w) => w.pip(),
+  split: (w) => w.send('tool', 'splitter'), record: (w) => w.send('tool', 'record'), control: (w) => w.send('tool', 'gauge'),
+};
 const ui = {
   ready: (w) => { w.push(); if (!w.intro && w.current?.url === NEWTAB) w.address(); },
   height: (w, h) => { if (Number.isFinite(h)) { w.top = Math.max(40, Math.min(260, Math.round(h))); w.layout(); } },
@@ -525,7 +532,7 @@ const ui = {
   suggestSel: (w, sel) => { w.overlay.webContents.send('ui-event', 'sel', sel); },
   overlay: (w, { kind, rect }) => { // a click on its button has just closed it by taking the focus: that click meant close
     if (w.overlayKind === kind || (w.blurred?.kind === kind && Date.now() - w.blurred.at < 500)) { w.blurred = null; w.hideOverlay(); return; }
-    w.showOverlay(kind, rect, { metrics: kind === 'control' ? metrics() : undefined, split: kind === 'split' ? w.splitInfo() : undefined, tab: kind === 'record' ? { title: w.current.title, url: w.current.url } : undefined, net: netState(), settings: publicSettings(), host: hostOf(w.current?.url || ''), adblock: ctx.blocker.isOn(w.current?.url || ''), blocked: w.current?.blocked || 0, total: statsFile.data.blocked, priv: w.priv, extensions: kind === 'extensions' && !w.priv ? extensionList() : undefined });
+    w.showOverlay(kind, rect, { metrics: kind === 'control' ? metrics() : undefined, split: kind === 'split' ? w.splitInfo() : undefined, zoom: w.wc ? Math.round(w.wc.getZoomFactor() * 100) : 100, tab: kind === 'record' ? { title: w.current.title, url: w.current.url } : undefined, net: netState(), settings: publicSettings(), host: hostOf(w.current?.url || ''), adblock: ctx.blocker.isOn(w.current?.url || ''), blocked: w.current?.blocked || 0, total: statsFile.data.blocked, priv: w.priv, extensions: kind === 'extensions' && !w.priv ? extensionList() : undefined });
   },
   // What a workspace holds, shown while the mouse rests on its button. It never takes the keyboard.
   peek: (w, { id, rect }) => { if (w.overlayKind && w.overlayKind !== 'tabs') return; clearTimeout(w.peekTimer); const ws = settings.workspaces.find((x) => x.id === id); if (ws) w.showOverlay('tabs', rect, { ws, settings: publicSettings() }); },
@@ -556,12 +563,8 @@ const ui = {
   metrics: () => metrics(), kill: (w, id) => { for (const x of wins) { const t = x.tab(id); if (t) { if (!x.sleep(t)) x.close(id); } } return metrics(); },
   yt: (w, { name, value }) => w.youtube(name, value), player: (w, { name, value }) => w.player(name, value), playerSet: (w, p) => w.playerSet(p),
   login: (w) => { const l = siteLogins(w.current?.url || ''); if (!l.length) return; const fill = (i) => { const wc = w.wc; if (wc && siteLogins(wc.getURL()).includes(i)) wc.send('pw-fill', { user: i.user, pass: i.pass }); }; if (l.length === 1) fill(l[0]); else Menu.buildFromTemplate(l.map((i) => ({ label: `${i.user || '(no name)'}  ${hostOf(i.origin)}`, click: () => fill(i) }))).popup({ window: w.bw }); },
-  menu: (w, { x, y }) => Menu.buildFromTemplate([
-    { label: 'New tab', accelerator: 'Ctrl+T', click: () => w.open() }, { label: 'New window', accelerator: 'Ctrl+N', click: () => ctx.newWindow().open() }, { label: 'New private window', accelerator: 'Ctrl+Shift+N', click: () => ctx.newWindow({ priv: true }).open() }, { type: 'separator' },
-    { label: 'History', accelerator: 'Ctrl+H', click: () => w.show('history') }, { label: 'Bookmarks', click: () => w.show('bookmarks') }, { label: 'Downloads', accelerator: 'Ctrl+J', click: () => w.show('downloads') }, { label: 'Extensions', click: () => w.show('extensions') }, { label: 'Passwords', click: () => w.show('passwords') }, { type: 'separator' },
-    { label: 'Find in page', accelerator: 'Ctrl+F', click: () => { w.bw.webContents.focus(); w.send('find'); } }, { label: 'Split view', accelerator: 'Ctrl+Shift+E', click: () => w.toggleSplit() }, { label: 'Arrange split view...', click: () => w.send('tool', 'splitter') }, { label: 'Record the screen...', click: () => w.send('tool', 'record') }, { label: 'Snapshot', accelerator: 'Ctrl+Shift+S', click: () => w.snapshot() }, { label: 'Pop out video', accelerator: 'Alt+P', click: () => w.pip() }, { label: 'Zoom in', accelerator: 'Ctrl+=', click: () => w.zoom(1) }, { label: 'Zoom out', accelerator: 'Ctrl+-', click: () => w.zoom(-1) }, { label: 'Print...', accelerator: 'Ctrl+P', click: () => w.wc?.print() }, { type: 'separator' },
-    { label: 'Burn this session...', accelerator: 'Ctrl+Shift+Delete', click: () => burn(w) }, { label: 'Settings', click: () => w.show('settings') }, { label: 'Exit', click: () => app.quit() },
-  ].map((i) => ({ registerAccelerator: false, ...i }))).popup({ window: w.bw, x: Math.round(x), y: Math.round(y) }),
+  act: (w, id) => { if (!Object.hasOwn(acts, id)) return; w.hideOverlay(); w.wc?.focus(); acts[id](w); },
+  zoom: (w, d) => { w.zoom(Math.sign(d)); return Math.round((w.wc?.getZoomFactor() || 1) * 100); },
 };
 const menuText = (s) => s.slice(0, 60).replace(/&/g, '&&');
 function markItem(w, b) {

@@ -5,7 +5,7 @@ import { start, sleep } from './lib.mjs';
 import { serve } from './server.mjs';
 const srv = serve(8796), A = 'http://localhost:8796/', shots = process.argv[2];
 const v = await start({ settings: { mode: 'direct', startup: 'new' } });
-const guard = setTimeout(() => { console.log('TIMEOUT'); v.app.process().kill(); process.exit(1); }, 80000);
+const guard = setTimeout(() => { console.log('TIMEOUT'); v.app.process().kill(); process.exit(1); }, 88000);
 let bad = 0; const ok = (name, c, extra = '') => { if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', name, c ? '' : JSON.stringify(extra)); };
 const W = (body, a) => v.ev((e, [b, a]) => new Function('w', 'V', 'e', 'a', `return (async()=>{${b}})()`)(global.vortax.ctx.last, global.vortax, e, a), [body, a]);
 const ui = (js) => W(`return w.bw.webContents.executeJavaScript(a)`, js), over = (js) => W(`return w.overlay.webContents.executeJavaScript(a)`, js), pic = (n) => shots && v.shot(path.join(shots, n + '.png'));
@@ -28,6 +28,16 @@ for (const h of [860, 500]) { await W('w.hideOverlay();w.bw.setSize(1200,a)', h)
 await W(`w.open(a,{background:true})`, A + 'bg2'); await sleep(700); ok('a page loading does not close it', await W(`return w.overlayKind==='control'`));
 await W('w.wc.focus()'); await sleep(60); ok('clicking elsewhere closes it', await W('return !w.overlayKind')); await ui(`document.getElementById('gauge').click()`); await sleep(100); ok('and the click on its own button does not reopen it', await W('return !w.overlayKind'));
 await W('w.bw.setSize(1300,860)'); await sleep(300);
+
+// main menu
+const openMenu = async () => { await W('w.blurred=null;w.hideOverlay()'); await ui(`document.getElementById('menu').click()`); await sleep(750); }, press = (keyCode) => W(`for(const type of ['rawKeyDown','keyUp'])w.overlay.webContents.sendInputEvent({type,keyCode:a})`, keyCode);
+await openMenu(); await pic('menu'); const seen = await over(`(()=>{const b=document.getElementById('box').getBoundingClientRect(),l=[...document.querySelectorAll('.deck button')].filter(n=>n.offsetWidth).map(n=>({t:n.ariaLabel||n.innerText,r:n.getBoundingClientRect()}));return {n:l.length,even:(()=>{const c=document.querySelector('.core').getBoundingClientRect(),d=[...document.querySelectorAll('.moon i')].map(n=>{const r=n.getBoundingClientRect();return Math.hypot(r.x+r.width/2-c.x-c.width/2,r.y+r.height/2-c.y-c.height/2)});return Math.max(...d)-Math.min(...d)<3})(),out:l.filter(x=>x.r.x<b.x||x.r.right>b.right||x.r.y<b.y||x.r.bottom>b.bottom).map(x=>x.t),hit:l.filter(x=>!document.elementFromPoint(x.r.x+x.r.width/2,x.r.y+x.r.height/2)?.closest('button')).map(x=>x.t)}})()`);
+ok('menu shows all its buttons inside the panel, none covered, the circle even', seen.n === 21 && seen.even && !seen.out.length && !seen.hit.length, seen);
+await over(`[...document.querySelectorAll('.zoom button')].at(-1).click()`); await sleep(150); ok('menu zooms and stays open', await W(`return Math.round(w.wc.getZoomFactor()*100)===110&&w.overlayKind==='menu'`) && await over(`document.querySelector('.zoom b').textContent==='110%'`)); await over(`document.querySelectorAll('.zoom button')[1].click()`);
+await press('Down'); await sleep(60); ok('arrow keys walk through it', await over(`document.activeElement.ariaLabel?.startsWith('History')`), await over('document.activeElement.outerHTML.slice(0,120)'));
+await openMenu(); for (const c of 'down') await W(`w.overlay.webContents.sendInputEvent({type:'char',keyCode:a})`, c); await sleep(120); await pic('menu-search'); await press('Enter'); await sleep(500); ok('typing finds an action and Enter runs it', await W(`return w.current.url==='vortax://downloads/'&&!w.overlayKind`), await W('return [w.current.url,w.overlayKind]')); await W('w.close()'); await sleep(200);
+await openMenu(); await over(`[...document.querySelectorAll('.here button')].find(b=>/Split/.test(b.innerText)).click()`); await sleep(300); ok('a menu tool opens its panel', await W(`return w.overlayKind==='split'`)); await W('w.hideOverlay()');
+await openMenu(); const tabsNow = await W('return w.tabs.length'); await over(`document.querySelector('.core').click()`); await sleep(400); ok('the logo opens a tab, ready for typing', await W('return w.tabs.length===a+1', tabsNow) && await ui(`document.activeElement.id==='addr'`)); await W('w.close()'); await sleep(200);
 
 // workspaces: preview on hover, close all on right-click
 const ws = await W('return V.settings.workspaces.map(x=>x.id)'), [bx, by] = await ui(mid(`document.querySelector('#wss button')`).of);

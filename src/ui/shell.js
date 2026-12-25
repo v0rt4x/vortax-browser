@@ -189,7 +189,7 @@ $('back').onclick = () => call('back'); $('fwd').onclick = () => call('forward')
 $('logo').onclick = () => call('home'); $('star').onclick = () => call('star'); $('key').onclick = () => call('login'); $('dl').onclick = () => call('show', 'downloads'); $('zoom').onclick = () => call('zoomReset');
 $('shield').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: 'shield', rect: { x: r.x, y: r.y, width: 372 } }); };
 $('yt').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: S.youtube ? 'youtube' : 'player', rect: { right: r.right, y: r.y, width: 350 } }); };
-$('menu').onclick = (e) => { const r = rectOf(e.currentTarget); call('menu', { x: r.x - 220, y: r.y }); };
+$('menu').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: 'menu', rect: { right: r.right, y: r.y, width: 384 } }); };
 
 // ---- screen recorder. Capture and encoding live here because this page lasts as long as the window; src/recorder.js writes the file.
 let rec = null;
