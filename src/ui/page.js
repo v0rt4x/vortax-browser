@@ -1,5 +1,6 @@
 import { icon, APPS, el, fav, host, letter, logo, applyLook } from '/icons.js';
 import { play, styles, keyboards } from '/sound.js';
+import { newtab, SCENES } from '/home.js';
 const { vx } = window, app = document.getElementById('app'), page = location.hostname;
 const call = (c, a) => vx.call(c, a);
 const toast = (t) => { const n = document.getElementById('toast'); n.textContent = t; n.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => n.classList.remove('on'), 3200); };
@@ -12,26 +13,7 @@ const go = (url) => (e) => call('open', { url, newTab: e.ctrlKey || e.button ===
 const search = (ph, fn) => { let t; return el('input', { type: 'search', placeholder: ph, ariaLabel: ph, oninput: (e) => { clearTimeout(t); t = setTimeout(() => fn(e.target.value), 120); } }); };
 
 const views = {
-  async newtab() {
-    document.title = 'New tab';
-    const h = await call('home'); look(h.settings);
-    const clock = el('div', { className: 'clock' }); const tick = () => { const d = new Date(); clock.textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }; tick(); setInterval(tick, 1000);
-    const input = el('input', { ariaLabel: 'Search', placeholder: h.priv ? 'Search privately' : 'Search without being followed', autocomplete: 'off', spellcheck: false });
-    const dial = (d) => el('button', { className: 'dial', title: d.url, onclick: go(d.url), onauxclick: go(d.url) }, fav(d), el('span', {}, d.title));
-    const add = () => {
-      const u = el('input', { type: 'text', placeholder: 'example.com', required: true, ariaLabel: 'Address' }), t = el('input', { type: 'text', placeholder: 'Name (optional)', ariaLabel: 'Name' });
-      const dlg = el('dialog', {}, el('form', { onsubmit: async (e) => { e.preventDefault(); if (await call('addDial', { url: u.value, title: t.value })) { dlg.close(); views.newtab(); } else toast('That is not a web address.'); } }, el('h2', {}, 'Add a shortcut'), u, t, el('div', { className: 'r' }, el('button', { type: 'button', className: 'btn', onclick: () => dlg.close() }, 'Cancel'), el('button', { className: 'btn main' }, 'Add'))));
-      dlg.onclose = () => dlg.remove(); document.body.append(dlg); dlg.showModal();
-    };
-    const n = el('span', {}, el('b', {}, h.blocked.toLocaleString('en')), ' ads and trackers blocked');
-    app.replaceChildren(el('div', { className: 'home' }, clock,
-      el('form', { className: 'seek', onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) call('search', input.value); } }, el('span', { html: icon('search', 20), style: 'display:grid;color:var(--a)' }), input),
-      !h.welcomed && !h.priv && el('div', { className: 'hello' }, el('div', {}, el('b', {}, 'Bring everything from your old browser'), el('p', {}, 'Bookmarks, speed dials, history, open tabs, extensions and passwords. Your old browser stays as it is.')), el('button', { className: 'btn main', onclick: () => { call('welcomed'); location.href = 'vortax://import/'; } }, 'Import'), ib('stop', 'Dismiss', () => { call('welcomed'); document.querySelector('.hello').remove(); })),
-      !h.priv && el('div', { className: 'dials' }, [...h.dials, ...h.top].map(dial), el('button', { className: 'dial', onclick: add }, el('span', { className: 'plus', html: icon('plus', 20) }), el('span', {}, 'Add'))),
-      el('div', { className: 'foot' }, h.priv ? 'Private window: nothing here is saved when you close it.' : n)));
-    document.body.classList.toggle('wall', h.settings.wallpaper === 'custom');
-    if (h.settings.wallpaper === 'vortex') sky(h.settings.motion);
-  },
+  newtab: () => newtab({ call, toast, look, sky }),
 
   async settings() {
     const d = await call('settings'), s = d.settings; look(s);
@@ -63,7 +45,7 @@ const views = {
         Object.entries(COL).map(([k, [p, q, t]]) => el('button', { className: s.accent === k ? 'on' : '', style: `--p:${p};--q:${q}`, title: t, ariaLabel: t, onclick: () => set({ accent: k }, true) })),
         el('label', { className: s.accent === 'custom' ? 'on' : '', title: 'Custom colour', style: `--p:${/^#[0-9a-fA-F]{6}$/.test(s.accentColor || '') ? s.accentColor : '#8b7bff'};--q:#ffffff;position:relative;overflow:hidden` }, el('input', { type: 'color', value: /^#[0-9a-fA-F]{6}$/.test(s.accentColor || '') ? s.accentColor : '#8b7bff', style: 'position:absolute;inset:-6px;width:200%;height:200%;opacity:0;cursor:pointer', oninput: (e) => set({ accent: 'custom', accentColor: e.target.value }) })))),
       el('div', { className: 'row' }, el('div', {}, 'Hex code'), el('input', { type: 'text', spellcheck: false, maxLength: 7, placeholder: '#8b7bff', value: s.accent === 'custom' ? (s.accentColor || '') : '', style: 'width:120px;background:var(--lift);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:8px 11px', oninput: (e) => { const v = e.target.value.trim(); if (/^#[0-9a-fA-F]{6}$/.test(v)) set({ accent: 'custom', accentColor: v }); } })),
-      pick('wallpaper', 'New tab background', null, [['vortex', 'Vortex'], ['plain', 'Plain'], ['custom', 'My picture']]),
+      pick('wallpaper', 'New tab background', 'Clock, weather, news and sites: press Customise on a new tab.', Object.entries(SCENES)),
       s.wallpaper === 'custom' && el('div', { className: 'row' }, el('div', {}, 'Picture'), el('button', { className: 'btn', onclick: async () => { if (await call('wallpaper')) toast('Background changed'); } }, 'Choose a picture')),
       sw('forceDark', 'Dark mode on every website', 'Needs a restart.', true), sw('motion', 'Animations'), sw('intro', 'Opening animation', 'Plays when VORTAX starts. Click to skip it.'), sw('showBookmarks', 'Show the bookmarks bar'), sw('gestures', 'Mouse gestures', 'Hold the right button and drag: left goes back, right goes forward, down opens a tab, up reloads.'),
       el('h2', {}, 'Sounds'),
@@ -197,6 +179,6 @@ async function drawUpdate(u) {
   const text = { none: 'VORTAX checks by itself every few hours.', checking: 'Checking...', latest: 'You have the newest version.', loading: `Downloading version ${u.version}, ${u.percent}%`, ready: `Version ${u.version} is ready to install.`, error: `Could not check: ${u.text}` }[u.state];
   box.replaceChildren(el('h2', {}, 'Updates'), el('div', { className: 'row' }, el('div', {}, 'New versions', el('small', {}, text)), el('button', { className: `btn${u.state === 'ready' ? ' main' : ''}`, disabled: /checking|loading/.test(u.state), onclick: () => call('update', u.state === 'ready' ? 'restart' : 'check') }, u.state === 'ready' ? 'Restart and update' : 'Check now')));
 }
-vx.on((name, d) => { if (name === 'update') drawUpdate(d); if (name === 'settings') look(d); if (name === page && page === 'downloads') { clearTimeout(views.t); views.t = setTimeout(views.downloads, 250); } if (name === page && page === 'extensions') views.extensions(); });
+vx.on((name, d) => { if (name === 'update') drawUpdate(d); if (name === 'settings') look(d); if (name === 'place' && page === 'newtab' && !document.querySelector('dialog[open]')) views.newtab(); if (name === page && page === 'downloads') { clearTimeout(views.t); views.t = setTimeout(views.downloads, 250); } if (name === page && page === 'extensions') views.extensions(); });
 if (page !== 'newtab') call('home').then((h) => look(h.settings));
 (views[page] || views.newtab)();

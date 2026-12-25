@@ -15,6 +15,7 @@ const { findSources, readProfile, readPasswords } = require('./importer.js');
 const yt = require('./youtube.js');
 const zones = require('./zone.js');
 const crx = require('./crx.js');
+const homeFeeds = require('./home.js');
 const { readCookies } = require('./cookies.js');
 const { Win, NEWTAB, PANELS } = require('./window.js');
 
@@ -32,7 +33,7 @@ for (const kind of ['uncaughtException', 'unhandledRejection']) process.on(kind,
 
 const settingsFile = new JsonFile(path.join(DATA, 'settings.json'), DEFAULTS);
 const settings = settingsFile.data;
-settings.yt = { ...DEFAULTS.yt, ...settings.yt };
+for (const k of ['yt', 'home']) settings[k] = { ...DEFAULTS[k], ...settings[k] };
 
 // ---- engine switches (must be set before start-up) ------------------------
 const chromeUA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split('.')[0]}.0.0.0 Safari/537.36`;
@@ -166,9 +167,10 @@ async function checkExit() {
     exit = { ip: r.IP || r.ip, tor: !!r.IsTor };
     {
       const g = JSON.parse(await fetchText(`https://ipwho.is/${encodeURIComponent(exit.ip)}`).catch(() => '{}'));
-      if (g.success && mode === settings.mode) Object.assign(exit, { country: g.country, city: g.city, zone: zones.valid(g.timezone?.id) ? g.timezone.id : undefined });
+      if (g.success && mode === settings.mode) Object.assign(exit, { country: g.country, city: g.city, cc: g.country_code, lat: g.latitude, lon: g.longitude, zone: zones.valid(g.timezone?.id) ? g.timezone.id : undefined });
     }
   } catch { exit = null; }
+  const at = exit?.city && `${exit.lat},${exit.lon}`; if (at && at !== checkExit.at) { checkExit.at = at; pageEvent('place'); }
   applyZone();
   pushAll();
   return exit;
@@ -369,7 +371,7 @@ function downloadState() { const l = [...live.values()].filter((d) => d.rec.stat
 // ---- actions --------------------------------------------------------------
 function setSettings(patch) {
   const before = { ...settings };
-  for (const k of Object.keys(patch)) if (k in DEFAULTS && k !== 'permissions') settings[k] = k === 'yt' ? { ...settings.yt, ...patch.yt } : patch[k];
+  for (const k of Object.keys(patch)) if (k in DEFAULTS && k !== 'permissions') settings[k] = k === 'yt' || k === 'home' ? { ...settings[k], ...patch[k] } : patch[k];
   settingsFile.save();
   const changed = (...ks) => ks.some((k) => k in patch && before[k] !== settings[k]);
   if (changed('mode', 'proxy', 'youtube', 'country', 'bridges')) applyNetwork({ restart: settings.mode === 'tor' && changed('country', 'bridges') }).catch((e) => console.error('network:', e));
@@ -574,6 +576,27 @@ ipcMain.handle('ui', (e, cmd, arg) => {
 // ---- messages from VORTAX's own pages ---------------------------------------
 function publicSettings() { const { permissions, ...s } = settings; return s; }
 function pageEvent(name, data) { for (const w of wins) for (const t of w.tabs) if (t.view && /^vortax:/.test(t.url)) t.view.webContents.send('page-event', name, data); }
+// An address the user typed for a shortcut; words that would become a search do not count.
+const siteUrl = (s) => { const u = resolve(s); return u && /^https?:/.test(u) && (/^https?:/i.test(String(s).trim()) || !u.startsWith(searchUrl(''))) ? u : null; };
+const isDial = (url) => bookmarksFile.data.find((b) => b.folder === 'dial' && b.url === url);
+// Weather and news are kept for 15 minutes, so opening tabs does not ask again each time.
+const feeds = new Map();
+async function feed(key, get) {
+  const old = feeds.get(key); if (old && Date.now() - old.at < 15 * 60e3) return old.data;
+  const data = get(); feeds.set(key, { at: Date.now(), data }); if (feeds.size > 20) feeds.delete(feeds.keys().next().value);
+  return data.catch(() => { feeds.delete(key); return null; });
+}
+async function homeLive() {
+  const h = settings.home, n = netState();
+  const place = h.place || (exit?.city && Number.isFinite(exit.lat) ? { name: exit.city, area: exit.country, cc: exit.cc, lat: exit.lat, lon: exit.lon, zone: exit.zone } : null);
+  if (n.state === 'connecting' || n.state === 'off') return { place, waiting: true };
+  const country = homeFeeds.EDITIONS[h.newsCountry] ? h.newsCountry : homeFeeds.EDITIONS[place?.cc] ? place.cc : 'US';
+  const [weather, news] = await Promise.all([
+    h.weather && place && feed(`w ${place.lat} ${place.lon}`, () => homeFeeds.weather(fetchText, place)),
+    h.news && feed(`n ${country} ${h.newsTopic}`, () => homeFeeds.news(fetchText, { country, topic: h.newsTopic })),
+  ]);
+  return { place, weather, news, country };
+}
 const pages = {
   settings: () => ({ settings: publicSettings(), engines: Object.entries(ENGINES).map(([id, [name]]) => ({ id, name })), panels: Object.keys(PANELS), version: app.getVersion(), chrome: process.versions.chrome, filters: ctx.blocker.updated, net: netState(), restart: bootDark !== settings.forceDark, permissions: Object.entries(settings.permissions).flatMap(([o, p]) => Object.entries(p).map(([k, v]) => ({ origin: o, name: k, allow: v }))) }),
   set: (_w, patch) => { setSettings(patch); },
@@ -587,12 +610,17 @@ const pages = {
   clear: async (_w, what) => { const { since, ...rest } = what; await clearData(rest, since || 0); },
   home: (w) => {
     const dials = bookmarksFile.data.filter((b) => b.folder === 'dial');
-    const seen = new Set(dials.map((d) => hostOf(d.url)));
+    const seen = new Set([...dials.map((d) => hostOf(d.url)), ...settings.home.hidden.flatMap((h) => [h, `www.${h}`])]);
     const top = w.priv ? [] : ctx.history.top().filter((h) => { const x = hostOf(h.url); if (!x || seen.has(x)) return false; seen.add(x); return true; }).slice(0, 8).map((h) => ({ url: new URL(h.url).origin + '/', title: hostOf(h.url).replace(/^www\./, '') }));
-    return { dials, top, blocked: statsFile.data.blocked, net: netState(), priv: w.priv, welcomed: settings.welcomed, settings: publicSettings(), offset: new Date().getTimezoneOffset() };
+    return { dials, top, blocked: statsFile.data.blocked, net: netState(), priv: w.priv, welcomed: settings.welcomed, settings: publicSettings(), pcZone: Intl.DateTimeFormat().resolvedOptions().timeZone, editions: Object.keys(homeFeeds.EDITIONS), marks: w.priv ? [] : bookmarksFile.data.filter((b) => b.folder !== 'dial').map(({ url, title }) => ({ url, title })) };
   },
   search: (w, q) => { w.go(q); }, open: (w, { url, newTab }) => { w.go(url, { newTab }); },
-  addDial: (_w, { url, title }) => { const u = resolve(url); if (!u || !/^https?:/.test(u)) return false; bookmarksFile.data.push({ url: u, title: title || hostOf(u), folder: 'dial' }); bookmarksFile.save(); return true; },
+  addDial: (_w, { url, title }) => { const u = siteUrl(url); if (!u || isDial(u)) return false; bookmarksFile.data.push({ url: u, title: title || hostOf(u), folder: 'dial' }); bookmarksFile.save(); return true; },
+  dialEdit: (_w, { url, to }) => { const u = siteUrl(to.url), b = isDial(url); if (!b || !u || (u !== url && isDial(u))) return false; b.url = u; b.title = String(to.title || hostOf(u)); if (u !== url) delete b.favicon; bookmarksFile.save(); return true; },
+  dialMove: (_w, { url, before }) => { const l = bookmarksFile.data, b = isDial(url), t = isDial(before); if (!b || !t || b === t) return; const down = l.indexOf(b) < l.indexOf(t); l.splice(l.indexOf(b), 1); l.splice(l.indexOf(t) + (down ? 1 : 0), 0, b); bookmarksFile.save(); },
+  hideTop: (_w, host) => { setSettings({ home: { hidden: [...new Set([...settings.home.hidden, String(host).replace(/^www\./, '')])] } }); },
+  homeLive: (w) => (w.priv ? {} : homeLive()),
+  placeSearch: async (_w, q) => { try { return await homeFeeds.places(fetchText, String(q).slice(0, 80)); } catch { return { error: 'The place list could not be reached. Try again.' }; } },
   history: (_w, { q, offset }) => ctx.history.list(q || '', offset || 0), historyRemove: (_w, url) => { ctx.history.remove(url); pruneIcons(); },
   bookmarks: () => bookmarksFile.data,
   bookmarkRemove: (_w, { url, folder }) => { bookmarksFile.data = bookmarksFile.data.filter((b) => !(b.url === url && b.folder === folder)); bookmarksFile.save(); pushAll(); },
@@ -678,8 +706,9 @@ function fitPopup(p) {
     const js = (code) => p.browserWindow?.webContents.executeJavaScript(code), ok = () => p.hidden && !p.isDestroyed();
     if (!ok()) return;
     const width = await js("(()=>{const e=document.documentElement,w=e.style.width;e.style.width='min-content';const n=Math.max(e.scrollWidth,document.body.scrollWidth);e.style.width=w;return n})()"); if (!ok()) return;
-    p.setSize({ width, height: 600 }); await new Promise((r) => setTimeout(r, 60));
-    const height = await js('Math.ceil(document.documentElement.getBoundingClientRect().height)'); if (!ok()) return;
+    // Measured in a short window: in a tall one the page counts the empty space as its own height.
+    p.setSize({ width, height: 25 }); await new Promise((r) => setTimeout(r, 60));
+    const height = await js("(()=>{const e=document.documentElement,o=e.style.overflow;e.style.overflow='hidden';const n=Math.max(e.scrollHeight,document.body.scrollHeight);e.style.overflow=o;return n})()"); if (!ok()) return;
     p.setSize({ width, height }); p.updatePosition(); p.show();
   }).catch((e) => console.error('extension pop-up:', e.message));
 }

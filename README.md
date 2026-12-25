@@ -18,9 +18,9 @@ VORTAX is a desktop browser for people who want privacy without the hassle — i
 
 ### 🕵️ Privacy & anonymity
 - **Hidden mode** — routes all traffic through a **bundled Tor network** (no setup, no separate app). Connects automatically and swaps your exit IP on demand, like a built-in VPN.
-- **Fast mode** — direct connection for full speed; scores **100% on privacy leak checkers** (no WebRTC IP leak).
+- **Fast mode** — direct connection for full speed. Sites see your real IP; WebRTC does not add any other address.
 - **Proxy mode** — bring your own SOCKS/HTTP proxy.
-- **Anti-fingerprinting** — spoofs timezone, language, user-agent and client-hints so your real location and setup stay hidden; presents as genuine Chrome.
+- **Anti-fingerprinting** — spoofs timezone, language, user-agent and client-hints so your real location and setup stay hidden.
 - **WebRTC leak protection**, encrypted password vault (Windows DPAPI / safeStorage), and **no telemetry**.
 
 ### 🛡️ Ad & tracker blocking
@@ -30,7 +30,7 @@ VORTAX is a desktop browser for people who want privacy without the hassle — i
 
 ### ▶️ YouTube enhancement suite
 Turn YouTube into a premium experience:
-- **Ambient light** — immersive glow around the player, with an **automatic (AI) mode** that reads each frame for colour, brightness and black-bars, plus full **manual** controls.
+- **Ambient light** — immersive glow around the player, with an **automatic mode** that reads each frame for colour, brightness and black-bars, plus full **manual** controls.
 - **SponsorBlock** — auto-skip sponsors and intros.
 - Playback speed, quality lock, loop & **A–B repeat**, pop-out **picture-in-picture**, **sleep timer**, **audio-only** mode.
 - **Volume boost**, **equalizer** (bass / voice / music / night), per-video picture filters.
@@ -38,16 +38,18 @@ Turn YouTube into a premium experience:
 
 ### 🧩 Extensions
 - Install from the **Chrome Web Store** and load local **`.crx`** files — your favourite extensions, just like Chrome.
+- **Extensions menu** on the toolbar: open, pin, unpin, change options or remove each one.
 
 ### 📥 Bring over your old browser
 One-click import from **Opera GX, Opera, Chrome, Edge, Brave, Vivaldi, Chromium and Firefox**:
 - Bookmarks & folders, history, pinned tabs, search engine, downloads folder, zoom levels, extensions, saved passwords, and real site icons.
-- **Cookies & sessions too** — so you stay signed in and it feels like you never switched browsers.
+- **Sign-ins too**, from Opera GX, Opera, Firefox and other browsers that do not lock them. Close the other browser first. Recent Chrome and Edge lock sign-ins to themselves, so from those you sign in once to each site.
 
 ### 🎨 Design & experience
 - Sleek dark UI with smooth animations and an **opening intro animation**.
 - **Modern synthesized interface sounds** for typing, tabs and actions.
-- Built-in **side panel** for your apps (WhatsApp, Telegram, Discord, Instagram, Spotify, ChatGPT, Claude and more) with real logos.
+- Built-in **side panel** for your apps (WhatsApp, Telegram, Discord, Instagram, Spotify, ChatGPT, Claude and more) with real logos. Open several at once and drag their edges to resize.
+- **New tab page you control**: clock, weather and news for your IP's location or a place you choose, your own shortcuts, and nine backgrounds including your own picture or colour.
 - **Themes** — preset accent colours plus **your own custom colour by hex code**.
 - Tabs, split-view, bookmarks bar, downloads manager, per-site zoom.
 
@@ -78,6 +80,8 @@ Publishing a new release (version bump + upload) is documented in [`RELEASING.md
 VORTAX is built for privacy, but no tool is magic:
 - **Hidden mode** hides *who* you are, not the fact that you're using a hidden network — public exit nodes are detectable as Tor, and sites may flag or block them. For a hidden-and-undetectable IP, use **Fast mode with a VPN**.
 - Signing in to some services (e.g. Google) over the hidden network may be blocked by the service itself; use Fast mode for those.
+
+**What the new tab page contacts:** weather comes from Open-Meteo, which gets your place rounded to about 10 km. Headlines come from Google News, or BBC News if that does not answer. Your place is looked up from your IP by ipwho.is. These requests use the same route as your browsing, are skipped in private windows, and weather and news can be turned off under *Customise*.
 
 ## License
 

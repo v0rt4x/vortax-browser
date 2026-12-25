@@ -1,7 +1,7 @@
 {
   "name": "vortax-browser",
   "productName": "VORTAX",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "VORTAX web browser",
   "author": "Mohamed",
   "private": true,
@@ -9,7 +9,7 @@
   "scripts": {
     "build": "node build/bundle.js",
     "start": "npm run build && electron .",
-    "test": "npm run build && node test/import.cjs && node test/cookies.cjs && node test/smoke.mjs",
+    "test": "npm run build && node test/import.cjs && node test/cookies.cjs && node test/home.cjs && node test/smoke.mjs",
     "engine": "node build/make-engine.js",
     "dist": "npm run build && node build/licenses.js && electron-builder --win nsis --publish never",
     "release": "npm run build && node build/licenses.js && electron-builder --win nsis --publish always"

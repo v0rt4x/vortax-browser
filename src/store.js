@@ -116,6 +116,7 @@ const DEFAULTS = {
   yt: { sponsor: true, shorts: false, dark: true, ambient: true, glowAuto: true, glowPower: 60, glowSize: 60, glowColour: 150, dislikes: false, quality: 'auto', stillWatching: true, autoPip: false, theater: false, focus: false, endCards: false, eq: 'off' },
   panels: ['whatsapp', 'telegram', 'discord', 'instagram', 'claude', 'spotify'],
   workspaces: [{ id: 'main', name: 'Main', icon: 'home' }, { id: 'play', name: 'Gaming', icon: 'game' }, { id: 'work', name: 'Work', icon: 'work' }],
+  home: { clock: true, clockFrom: 'place', weather: true, unit: 'c', place: null, dials: true, top: true, hidden: [], news: true, newsTopic: '', newsCountry: '', stats: true, color: '#1d2a4a' }, // new tab page; place null = from the IP
   panelWidths: {}, extHidden: [],
   permissions: {}, welcomed: false,
 };
