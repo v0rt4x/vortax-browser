@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const yt = require('./youtube.js');
 const { hostOf } = require('./blocker.js');
 
-const SIDEBAR = 56, GAP = 8, PANEL = 420;
+const SIDEBAR = 56, GAP = 8, PANEL = 420, PANEL_MIN = 280, PAGE_MIN = 320;
 const PRELOAD = path.join(__dirname, 'dist');
 const NEWTAB = 'vortax://newtab/';
 const PANELS = {
@@ -29,7 +29,8 @@ class Win {
     this.closed = [];
     this.bars = [];
     this.panels = new Map();
-    this.panel = null;
+    this.shownPanels = []; // left to right
+    this.panelRects = [];
     this.top = 118;
     const b = ctx.windowBounds();
     this.bw = new BrowserWindow({
@@ -296,8 +297,9 @@ class Win {
     const full = this.fsTab?.view && this.fsTab.id === this.active;
     const shown = new Set();
     const put = (t, r) => { if (!t?.view) return; shown.add(t.id); t.view.setBorderRadius(full ? 0 : 10); t.view.setBounds(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Math.max(0, Math.round(v))]))); t.view.setVisible(true); };
-    const panel = this.panel && !full ? this.panels.get(this.panel) : null;
-    const left = SIDEBAR + (panel ? PANEL + GAP : 0);
+    const rects = full ? [] : this.fitPanels(w), last = rects.at(-1);
+    const left = last ? last.x + last.width + GAP : SIDEBAR;
+    if (JSON.stringify(rects) !== JSON.stringify(this.panelRects)) { this.panelRects = rects; this.push(); }
     if (full) put(this.current, { x: 0, y: 0, width: w, height: h });
     else {
       const area = { x: left, y: this.top, width: w - left - GAP, height: h - this.top - GAP };
@@ -309,11 +311,30 @@ class Win {
       } else put(this.current, area);
     }
     for (const t of this.tabs) if (t.view && !shown.has(t.id)) t.view.setVisible(false);
-    for (const [k, v] of this.panels) { const on = v === panel; v.setVisible(on); if (on) v.setBounds({ x: SIDEBAR, y: this.top, width: PANEL, height: Math.max(0, h - this.top - GAP) }); }
+    for (const [k, v] of this.panels) { const r = rects.find((x) => x.name === k); v.setVisible(!!r); if (r) v.setBounds({ x: r.x, y: this.top, width: r.width, height: Math.max(0, h - this.top - GAP) }); }
+  }
+
+  // Side panels share what is left after the page keeps its minimum; the oldest gives way first.
+  fitPanels(w) {
+    const max = w - SIDEBAR - GAP - PAGE_MIN, names = [...this.shownPanels];
+    while (names.length > 1 && names.length * (PANEL_MIN + GAP) > max) names.shift();
+    let widths = names.map((n) => Math.max(PANEL_MIN, this.ctx.settings.panelWidths[n] || PANEL));
+    const room = max - names.length * GAP, floor = names.length * PANEL_MIN, sum = widths.reduce((a, b) => a + b, 0);
+    if (sum > room) { const k = Math.max(0, room - floor) / Math.max(1, sum - floor); widths = widths.map((v) => PANEL_MIN + (v - PANEL_MIN) * k); }
+    let x = SIDEBAR;
+    return names.map((name, i) => { const r = { name, x, width: Math.floor(widths[i]) }; x += r.width + GAP; return r; });
+  }
+  panelWidth(name, width) {
+    const [w] = this.bw.getContentSize(), others = this.panelRects.filter((r) => r.name !== name);
+    if (!Number.isFinite(width) || others.length === this.panelRects.length) return;
+    for (const r of others) this.ctx.settings.panelWidths[r.name] = r.width; // only the dragged one moves
+    const max = w - SIDEBAR - GAP - PAGE_MIN - GAP - others.reduce((a, r) => a + r.width + GAP, 0);
+    this.ctx.settings.panelWidths[name] = Math.round(Math.max(PANEL_MIN, Math.min(max, width)));
+    this.ctx.saveSettings(); this.layout();
   }
 
   togglePanel(name) {
-    if (this.panel === name) this.panel = null;
+    if (this.shownPanels.includes(name)) this.shownPanels = this.shownPanels.filter((n) => n !== name);
     else {
       const url = PANELS[name]; if (!url) return;
       if (!this.panels.has(name)) {
@@ -329,11 +350,12 @@ class Win {
         wc.loadURL(url).catch(() => {});
         this.panels.set(name, v);
       }
-      this.panel = name;
+      this.shownPanels.push(name);
+      this.shownPanels = this.fitPanels(this.bw.getContentSize()[0]).map((r) => r.name);
     }
     this.layout(); this.push();
   }
-  closePanel(name) { const v = this.panels.get(name); if (!v) return; if (this.panel === name) this.panel = null; this.panels.delete(name); this.bw.contentView.removeChildView(v); v.webContents.close(); this.layout(); this.push(); }
+  closePanel(name) { const v = this.panels.get(name); if (!v) return; this.shownPanels = this.shownPanels.filter((n) => n !== name); this.panels.delete(name); this.bw.contentView.removeChildView(v); v.webContents.close(); this.layout(); this.push(); }
 
   showOverlay(kind, { x, y, width, right }, data) {
     const [w, h] = this.bw.getContentSize();
@@ -374,8 +396,8 @@ class Win {
       ws: this.ws, workspaces: ctx.settings.workspaces.map((w) => ({ ...w, count: this.inWs(w.id).length })),
       url: c?.url || '', back: !!h?.canGoBack(), forward: !!h?.canGoForward(), blocked: c?.blocked || 0, hasLogin: !!c?.hasLogin, youtube: yt.isYouTube(c?.url || ''),
       zoom: this.wc ? Math.round(this.wc.getZoomFactor() * 100) : 100,
-      starred: !!c && ctx.bookmarks.some((b) => b.url === c.url), bookmarks: ctx.settings.showBookmarks ? ctx.bookmarks.filter((b) => b.folder === 'bar').slice(0, 80) : null, folders: ctx.settings.showBookmarks ? [...new Set(ctx.bookmarks.filter((b) => b.bar).map((b) => b.folder.split(' / ')[0]))] : [],
-      panel: this.panel, panels: ctx.settings.panels, badges: this.badges || {},
+      starred: !!c && ctx.bookmarks.some((b) => b.url === c.url), bookmarks: ctx.settings.showBookmarks ? ctx.bookmarks.filter((b) => b.folder === 'bar').slice(0, 120) : null, folders: ctx.settings.showBookmarks ? ctx.barFolders() : [],
+      panelRects: this.panelRects, panels: ctx.settings.panels, extHidden: ctx.settings.extHidden, badges: this.badges || {},
       net: ctx.netState(), adblock: c ? ctx.blocker.isOn(c.url) : true, downloads: ctx.downloadState(),
       bar: bar ? { id: bar.id, text: bar.text, buttons: bar.buttons, fields: bar.fields } : null,
       accent: ctx.settings.accent, motion: ctx.settings.motion, sounds: ctx.settings.sounds, intro: !!this.intro, soundPack: ctx.settings.soundPack, keyStyle: ctx.settings.keyStyle, soundVolume: ctx.settings.soundVolume, keySounds: ctx.settings.keySounds, full: !!this.fsTab,

@@ -5,9 +5,18 @@ const { vx } = window;
 let S = null, items = [], sel = 0, editing = false, typed = '';
 const call = (c, a) => vx.call(c, a);
 
-for (const [id, n] of Object.entries({ new: 'plus', back: 'back', fwd: 'forward', rel: 'reload', yt: 'play', key: 'key', star: 'star', dl: 'down', menu: 'menu', findPrev: 'back', findNext: 'forward', findX: 'stop' })) $(id).innerHTML = icon(n, id === 'new' ? 17 : 18);
+for (const [id, n] of Object.entries({ new: 'plus', back: 'back', fwd: 'forward', rel: 'reload', yt: 'play', key: 'key', star: 'star', dl: 'down', menu: 'menu', puz: 'puzzle', findPrev: 'back', findNext: 'forward', findX: 'stop' })) $(id).innerHTML = icon(n, id === 'new' ? 17 : 18);
 document.querySelector('#shield .glyph').innerHTML = icon('shield', 19);
-if (!location.search.includes('private')) { const l = document.createElement('browser-action-list'); l.setAttribute('alignment', 'bottom right'); $('ext').append(l); }
+let extCss = null;
+if (location.search.includes('private')) $('puz').remove();
+else {
+  const l = document.createElement('browser-action-list'); l.setAttribute('alignment', 'bottom'); $('ext').append(l);
+  extCss = document.createElement('style'); l.shadowRoot.append(extCss);
+  l.addEventListener('contextmenu', (e) => { const b = e.composedPath().find((n) => n.classList?.contains('action')); if (!b) return; e.stopPropagation(); e.preventDefault(); const r = rectOf(b); call('extMenu', { id: b.id, x: r.x, y: r.y }); }, true);
+  $('puz').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: 'extensions', rect: { right: r.right, y: r.y, width: 340 } }); };
+}
+// Opened from the list: the pop-up hangs from its own button when that is on the bar, else from the puzzle.
+function openExt(id) { const b = $('ext').firstChild.shadowRoot.getElementById(id); if (b?.offsetWidth) return b.click(); const r = $('puz').getBoundingClientRect(); globalThis.browserAction.activate('_self', { eventType: 'click', extensionId: id, tabId: S.activeWc, alignment: 'bottom', anchorRect: { x: r.left, y: r.top, width: r.width, height: r.height } }); }
 
 const sound = (n) => play(n, S);
 addEventListener('keydown', (e) => { if (e.repeat || e.ctrlKey || e.metaKey || e.target.tagName !== 'INPUT' || S?.keySounds === 'off') return; const k = { ' ': 'space', Enter: 'enter', Backspace: 'back', Delete: 'back' }[e.key] || (e.key.length === 1 && 'key'); if (k) sound(k); }, true);
@@ -46,12 +55,12 @@ function drawTabs() {
 
 let sideKey = '';
 function drawSide() {
-  const key = JSON.stringify([S.workspaces, S.ws, S.panels, S.panel, S.badges]);
+  const key = JSON.stringify([S.workspaces, S.ws, S.panels, S.panelRects.map((r) => r.name), S.badges]);
   if (key === sideKey) return;
   if (sideKey && !sideKey.includes(`,"${S.ws}",[`)) { $('logo').classList.remove('spin'); void $('logo').offsetWidth; $('logo').classList.add('spin'); }
   sideKey = key;
   $('wss').replaceChildren(...S.workspaces.map((w) => el('button', { className: w.id === S.ws ? 'on' : '', title: `${w.name} (${w.count} tabs)`, ariaLabel: w.name, html: icon(w.icon, 19) + (w.count ? `<span class="count">${w.count}</span>` : ''), onclick: () => { call('workspace', w.id); } })));
-  $('apps').replaceChildren(...S.panels.filter((p) => APPS[p]).map((p) => el('button', { className: p === S.panel ? 'on' : '', title: APPS[p][0], ariaLabel: APPS[p][0], onclick: () => call('panel', p), oncontextmenu: () => call('panelMenu', p) }, logo(p), S.badges[p] ? el('span', { className: 'count' }, String(S.badges[p])) : null)));
+  $('apps').replaceChildren(...S.panels.filter((p) => APPS[p]).map((p) => el('button', { className: S.panelRects.some((r) => r.name === p) ? 'on' : '', title: APPS[p][0], ariaLabel: APPS[p][0], onclick: () => call('panel', p), oncontextmenu: () => call('panelMenu', p) }, logo(p), S.badges[p] ? el('span', { className: 'count' }, String(S.badges[p])) : null)));
 }
 const rectOf = (n) => { const r = n.getBoundingClientRect(); return { x: r.left, right: r.right, y: r.bottom + 6 }; };
 $('tools').append(
@@ -62,12 +71,46 @@ $('tools').append(
   el('button', { title: 'Burn this session (Ctrl+Shift+Delete)', ariaLabel: 'Burn this session', html: icon('fire'), onclick: () => call('burn') }),
   el('button', { title: 'Settings', ariaLabel: 'Settings', html: icon('gear'), onclick: () => call('show', 'settings') }));
 
+// ---- edges that resize the side panels
+const grips = new Map();
+function drawGrips() {
+  for (const [n, g] of grips) if (!S.panelRects.some((r) => r.name === n)) { g.remove(); grips.delete(n); }
+  for (const r of S.panelRects) {
+    let g = grips.get(r.name);
+    if (!g) {
+      const size = (width) => call('panelWidth', { name: r.name, width });
+      g = el('div', { role: 'separator', tabIndex: 0, title: 'Drag to resize, double-click to reset', ariaLabel: `Resize ${APPS[r.name][0]}`, ariaOrientation: 'vertical' });
+      g.onpointerdown = (e) => { if (e.button) return; g.setPointerCapture(e.pointerId); g.classList.add('go'); const off = e.clientX - g.r.width; let x = 0; g.onpointermove = (m) => { if (!x) requestAnimationFrame(() => { size(x - off); x = 0; }); x = m.clientX; }; };
+      g.onlostpointercapture = () => { g.classList.remove('go'); g.onpointermove = null; };
+      g.ondblclick = () => size(420);
+      g.onkeydown = (e) => { const d = { ArrowLeft: -24, ArrowRight: 24 }[e.key]; if (d) { e.preventDefault(); size(g.r.width + d); } };
+      grips.set(r.name, g); $('grips').append(g);
+    }
+    g.r = r; g.style.left = r.x + r.width + 'px'; g.ariaValueNow = String(r.width);
+  }
+}
+
+// ---- bookmarks that do not fit move behind a button at the right end
+const more = el('button', { id: 'more', title: 'More bookmarks', ariaLabel: 'More bookmarks', html: icon('more', 16) });
+let shownMarks = 0, shownFolders = 0;
+more.onclick = () => { const r = rectOf(more); call('moreMarks', { marks: shownMarks, folders: shownFolders, x: r.right - 260, y: r.y }); };
+function fitMarks() {
+  const m = $('marks'); if (m.hidden || !S) return;
+  const list = [...m.children].filter((n) => n !== more); for (const n of list) n.style.display = '';
+  more.style.display = 'none'; const end = m.getBoundingClientRect().right - 8, rights = list.map((n) => n.getBoundingClientRect().right);
+  let fit = list.length;
+  if (rights.at(-1) > end) { more.style.display = ''; fit = rights.filter((r) => r <= end - 34).length; list.slice(fit).forEach((n) => { n.style.display = 'none'; }); }
+  shownMarks = Math.min(fit, S.bookmarks?.length || 0); shownFolders = fit - shownMarks;
+}
+new ResizeObserver(fitMarks).observe($('marks'));
+
 const pretty = (u) => (/^vortax:\/\/newtab/.test(u) ? '' : u.replace(/^https:\/\/(www\.)?/, '').replace(/^([^/?#]+)\/$/, '$1'));
 let markKey = '', barId = 0, lastState = '';
 function draw() {
   applyLook(S);
   document.body.className = `${S.priv ? 'priv' : ''} ${S.motion ? '' : 'still'}`;
-  drawTabs(); drawSide();
+  drawTabs(); drawSide(); drawGrips();
+  if (extCss) { const css = S.extHidden.map((id) => `[id="${id}"]{display:none}`).join(''); if (extCss.textContent !== css) extCss.textContent = css; }
   $('back').disabled = !S.back; $('fwd').disabled = !S.forward;
   const cur = S.tabs.find((t) => t.id === S.active), loading = !!cur?.loading;
   if ($('rel').on !== loading) { $('rel').on = loading; $('rel').innerHTML = icon(loading ? 'stop' : 'reload'); $('load').className = loading ? 'go' : ''; }
@@ -86,7 +129,8 @@ function draw() {
   const mk = JSON.stringify([S.bookmarks, S.folders]);
   if (mk !== markKey) {
     markKey = mk; $('marks').hidden = !S.bookmarks?.length && !S.folders?.length;
-    $('marks').replaceChildren(...(S.bookmarks || []).map((b) => el('button', { title: `${b.title}\n${b.url}`, onclick: (e) => call('openUrl', { url: b.url, newTab: e.ctrlKey }), onauxclick: (e) => e.button === 1 && call('openUrl', { url: b.url, newTab: true }), oncontextmenu: () => call('bookmarkMenu', b.url) }, fav(b), el('span', {}, b.title))), ...(S.folders || []).map((f) => el('button', { title: f, onclick: (e) => { const r = rectOf(e.currentTarget); call('folderMenu', { name: f, x: r.x, y: r.y }); } }, el('span', { className: 'ic', html: icon('folder', 15) }), el('span', {}, f))));
+    $('marks').replaceChildren(...(S.bookmarks || []).map((b) => el('button', { title: `${b.title}\n${b.url}`, onclick: (e) => call('openUrl', { url: b.url, newTab: e.ctrlKey }), onauxclick: (e) => e.button === 1 && call('openUrl', { url: b.url, newTab: true }), oncontextmenu: () => call('bookmarkMenu', b.url) }, fav(b), el('span', {}, b.title))), ...(S.folders || []).map((f) => el('button', { title: f, onclick: (e) => { const r = rectOf(e.currentTarget); call('folderMenu', { name: f, x: r.x, y: r.y }); } }, el('span', { className: 'ic', html: icon('folder', 15) }), el('span', {}, f))), more);
+    fitMarks();
   }
   if ((S.bar?.id || 0) !== barId) {
     barId = S.bar?.id || 0; const f = $('note'); f.hidden = !S.bar;
@@ -138,9 +182,10 @@ vx.on((name, d) => {
   if (name === 'overlay-hidden') { items = []; sel = 0; }
   if (name === 'find') { $('find').hidden = false; ft.focus(); ft.select(); }
   if (name === 'found') $('findN').textContent = d.n ? `${d.i} of ${d.n}` : 'No matches';
+  if (name === 'ext-open') openExt(d);
   if (name === 'sound') sound(d);
   if (name === 'burned') sound('burn');
   if (name === 'burned' && S.motion) { $('burn').hidden = false; setTimeout(() => { $('burn').hidden = true; }, 950); }
 });
-new ResizeObserver(() => call('height', $('head').offsetHeight)).observe($('head'));
+new ResizeObserver(() => { $('grips').style.top = $('head').offsetHeight + 'px'; call('height', $('head').offsetHeight); }).observe($('head'));
 call('ready');

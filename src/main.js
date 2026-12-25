@@ -1,5 +1,5 @@
 // VORTAX: start-up, networking, privacy and everything the windows share.
-const { app, session, protocol, net, ipcMain, dialog, shell, safeStorage, nativeTheme, nativeImage, clipboard, desktopCapturer, Menu, BrowserWindow } = require('electron');
+const { app, session, protocol, net, ipcMain, dialog, shell, safeStorage, nativeTheme, nativeImage, clipboard, desktopCapturer, Menu, MenuItem, BrowserWindow, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -68,6 +68,7 @@ const ctx = {
   blocker: new Blocker({ bundled: path.join(VENDOR, 'engine'), cacheDir: DATA, settings: () => settings }),
   popupsAllowed: new Set(),
   get bookmarks() { return bookmarksFile.data; },
+  barFolders: () => [...new Set(bookmarksFile.data.filter((b) => b.bar).map((b) => b.folder.split(' / ')[0]))],
   get session() { return session.defaultSession; },
   privateSession() { const s = session.fromPartition(`private-${++privCount}`); setupSession(s, true); return s; },
   windowBounds() { const b = sessionFile.data.bounds; return b ? { ...b } : { width: 1360, height: 860 }; },
@@ -449,6 +450,8 @@ async function importCookies(src) {
   if (r.error) return { error: r.error };
   const ses = session.defaultSession;
   let ok = 0;
+  // Clear what an earlier import left under the same names first, or a site is sent both.
+  for (let i = 0; i < r.cookies.length; i += 200) await Promise.allSettled(r.cookies.slice(i, i + 200).map((c) => ses.cookies.remove(c.url, c.name)));
   for (let i = 0; i < r.cookies.length; i += 200) {
     const batch = await Promise.allSettled(r.cookies.slice(i, i + 200).map((c) => ses.cookies.set(c)));
     ok += batch.filter((b) => b.status === 'fulfilled').length;
@@ -515,15 +518,21 @@ const ui = {
   pick: (w, x) => { w.hideOverlay(); if (x.kind === 'tab') w.select(x.id); else w.go(x.url, { newTab: x.newTab }); },
   suggest: (w, { q, rect }) => { const items = suggest(q); if (items.length) w.showOverlay('suggest', rect, { items, sel: 0 }); else w.hideOverlay(); return items; },
   suggestSel: (w, sel) => { w.overlay.webContents.send('ui-event', 'sel', sel); },
-  overlay: (w, { kind, rect }) => { if (w.overlayKind === kind) w.hideOverlay(); else w.showOverlay(kind, rect, { net: netState(), settings: publicSettings(), host: hostOf(w.current?.url || ''), adblock: ctx.blocker.isOn(w.current?.url || ''), blocked: w.current?.blocked || 0, total: statsFile.data.blocked, priv: w.priv }); },
+  overlay: (w, { kind, rect }) => { if (w.overlayKind === kind) w.hideOverlay(); else w.showOverlay(kind, rect, { net: netState(), settings: publicSettings(), host: hostOf(w.current?.url || ''), adblock: ctx.blocker.isOn(w.current?.url || ''), blocked: w.current?.blocked || 0, total: statsFile.data.blocked, priv: w.priv, extensions: kind === 'extensions' && !w.priv ? extensionList() : undefined }); },
   overlaySize: (w, h) => w.overlaySize(h), hideOverlay: (w) => w.hideOverlay(),
   star: (w) => toggleBookmark(w), openUrl: (w, { url, newTab }) => w.go(url, { newTab }), show: (w, p) => { w.hideOverlay(); w.show(p); },
+  extOpen: (w, id) => { w.hideOverlay(); if (!w.priv && extensionList().some((x) => x.id === id)) w.send('ext-open', id); },
+  extPin: (w, id) => { const h = settings.extHidden; setSettings({ extHidden: h.includes(id) ? h.filter((x) => x !== id) : [...h, id] }); return extensionList(); },
+  extRemove: (w, id) => { w.hideOverlay(); return removeExtension(w, id); },
+  extMenu: (w, { id, x, y }) => extensionMenu(w, id)?.popup({ window: w.bw, x: Math.round(x), y: Math.round(y) }),
+  panelWidth: (w, { name, width }) => w.panelWidth(name, width),
+  moreMarks: (w, { marks, folders, x, y }) => Menu.buildFromTemplate(moreMarks(w, marks, folders)).popup({ window: w.bw, x: Math.round(x), y: Math.round(y) }),
   folderMenu: (w, { name, x, y }) => folderMenu(w, name).popup({ window: w.bw, x: Math.round(x), y: Math.round(y) }),
   bookmarkMenu: (w, url) => { Menu.buildFromTemplate([{ label: 'Open in new tab', click: () => w.open(url) }, { label: 'Remove from bar', click: () => { bookmarksFile.data = bookmarksFile.data.filter((b) => !(b.url === url && b.folder === 'bar')); bookmarksFile.save(); pushAll(); pageEvent('bookmarks'); } }]).popup({ window: w.bw }); },
   answer: (w, { id, value }) => w.answer(id, value),
   find: (w, { text, forward = true, next = false }) => { if (text) w.wc?.findInPage(text, { forward, findNext: !next }); else w.wc?.stopFindInPage('clearSelection'); },
   findStop: (w) => { w.wc?.stopFindInPage('keepSelection'); w.wc?.focus(); },
-  workspace: (w, id) => w.workspace(id), panel: (w, name) => w.togglePanel(name), panelMenu: (w, name) => { Menu.buildFromTemplate([{ label: 'Reload', enabled: w.panels.has(name), click: () => w.panels.get(name).webContents.reload() }, { label: 'Open as tab', click: () => w.open(PANELS[name]) }, { label: 'Close', enabled: w.panels.has(name), click: () => w.closePanel(name) }, { label: 'Remove from sidebar', click: () => { w.closePanel(name); setSettings({ panels: settings.panels.filter((p) => p !== name) }); } }]).popup({ window: w.bw }); },
+  workspace: (w, id) => w.workspace(id), panel: (w, name) => w.togglePanel(name), panelMenu: (w, name) => { Menu.buildFromTemplate([{ label: 'Reload', enabled: w.panels.has(name), click: () => w.panels.get(name).webContents.reload() }, { label: 'Close the other panels', visible: w.shownPanels.length > 1 && w.shownPanels.includes(name), click: () => { w.shownPanels = [name]; w.layout(); w.push(); } }, { label: 'Normal width', enabled: !!settings.panelWidths[name], click: () => { delete settings.panelWidths[name]; settingsFile.save(); w.layout(); } }, { label: 'Open as tab', click: () => w.open(PANELS[name]) }, { label: 'Close', enabled: w.panels.has(name), click: () => w.closePanel(name) }, { label: 'Remove from sidebar', click: () => { w.closePanel(name); setSettings({ panels: settings.panels.filter((p) => p !== name) }); } }]).popup({ window: w.bw }); },
   split: (w) => w.toggleSplit(), snapshot: (w) => w.snapshot(), pip: (w) => w.pip(), burn: (w) => { w.hideOverlay(); burn(w); },
   set: (_w, patch) => { setSettings(patch); return publicSettings(); },
   zoomReset: (w) => w.zoom(0),
@@ -539,12 +548,20 @@ const ui = {
     { label: 'Burn this session...', accelerator: 'Ctrl+Shift+Delete', click: () => burn(w) }, { label: 'Settings', click: () => w.show('settings') }, { label: 'Exit', click: () => app.quit() },
   ].map((i) => ({ registerAccelerator: false, ...i }))).popup({ window: w.bw, x: Math.round(x), y: Math.round(y) }),
 };
+const menuText = (s) => s.slice(0, 60).replace(/&/g, '&&');
+function markItem(w, b) {
+  const i = ctx.history.icon(siteOf(b.url)), n = i && /png|jpe?g/.test(i.type) ? nativeImage.createFromBuffer(Buffer.from(i.data)) : null;
+  return { label: menuText(b.title || b.url), icon: !n || n.isEmpty() ? undefined : n.resize({ width: 16, height: 16 }), click: (_i, _w, e) => w.go(b.url, { newTab: e.ctrlKey }) };
+}
+// What did not fit on the bookmarks bar: the bar shows the first `marks` bookmarks and `folders` folders.
+function moreMarks(w, marks, folders) {
+  return [...bookmarksFile.data.filter((b) => b.folder === 'bar').slice(marks).map((b) => markItem(w, b)), ...ctx.barFolders().slice(folders).map((f) => ({ label: menuText(f), submenu: folderMenu(w, f) })), { type: 'separator' }, { label: 'All bookmarks', click: () => w.show('bookmarks') }];
+}
 function folderMenu(w, name) {
-  const icon = (u) => { const i = ctx.history.icon(siteOf(u)); if (!i || !/png|jpe?g/.test(i.type)) return undefined; const n = nativeImage.createFromBuffer(Buffer.from(i.data)); return n.isEmpty() ? undefined : n.resize({ width: 16, height: 16 }); };
   const build = (at) => {
     const all = bookmarksFile.data.filter((b) => b.bar), subs = [...new Set(all.filter((b) => b.folder.startsWith(at + ' / ')).map((b) => b.folder.slice(at.length + 3).split(' / ')[0]))];
     const mine = all.filter((b) => b.folder === at);
-    return [...subs.map((s) => ({ label: s.replace(/&/g, '&&'), submenu: build(`${at} / ${s}`) })), ...mine.map((b) => ({ label: b.title.slice(0, 60).replace(/&/g, '&&'), icon: icon(b.url), click: (_i, _w, e) => w.go(b.url, { newTab: e.ctrlKey }) })), ...(mine.length > 1 ? [{ type: 'separator' }, { label: `Open all ${mine.length} in new tabs`, click: () => mine.forEach((b) => w.open(b.url, { background: true, asleep: mine.length > 8 })) }] : [])];
+    return [...subs.map((s) => ({ label: s.replace(/&/g, '&&'), submenu: build(`${at} / ${s}`) })), ...mine.map((b) => markItem(w, b)), ...(mine.length > 1 ? [{ type: 'separator' }, { label: `Open all ${mine.length} in new tabs`, click: () => mine.forEach((b) => w.open(b.url, { background: true, asleep: mine.length > 8 })) }] : [])];
   };
   return Menu.buildFromTemplate(build(name));
 }
@@ -587,8 +604,8 @@ const pages = {
     else if (d) { if (act === 'open') return shell.openPath(d.file); if (act === 'show') shell.showItemInFolder(d.file); if (act === 'forget') { downloadsFile.data = downloadsFile.data.filter((x) => x !== d); saveDownloads(); } }
     return '';
   },
-  extensions: () => session.defaultSession.extensions.getAllExtensions().filter((x) => x.manifest?.name).map((x) => ({ id: x.id, name: x.name, version: x.version, description: x.manifest.description?.startsWith('__MSG') ? '' : x.manifest.description, options: x.manifest.options_ui?.page || x.manifest.options_page ? new URL(x.manifest.options_ui?.page || x.manifest.options_page, x.url).href : null })),
-  extensionRemove: async (w, id) => { const x = session.defaultSession.extensions.getExtension(id); if (!x) return; const r = await dialog.showMessageBox(w.bw, { message: `Remove ${x.name}?`, buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1 }); if (r.response === 0) await webStore.uninstallExtension(id, { session: session.defaultSession, extensionsPath: EXT }); },
+  extensions: () => extensionList(), extPin: (w, id) => ui.extPin(w, id),
+  extensionRemove: (w, id) => removeExtension(w, id),
   extensionFile: async (w) => { const r = await dialog.showOpenDialog(w.bw, { title: 'Choose an extension file', filters: [{ name: 'Extensions', extensions: ['crx', 'zip'] }], properties: ['openFile'] }); return r.canceled ? null : installFile(w, r.filePaths[0]); },
   importSources: () => sources().map(({ id, name, kind }) => ({ id, name, kind })),
   importExtensionList: (_w, id) => { const p = sourceOf(id); return p?.kind === 'chromium' ? crx.listExtensions(p.dir).map(({ dir, ...x }) => ({ ...x, have: !!session.defaultSession.extensions.getExtension(x.id) })) : []; },
@@ -627,6 +644,45 @@ ipcMain.on('pw-submit', (e, { user, pass }) => {
 });
 
 // ---- extensions -------------------------------------------------------------
+const extensionList = () => session.defaultSession.extensions.getAllExtensions().filter((x) => x.manifest?.name).map((x) => {
+  const m = x.manifest, options = m.options_ui?.page || m.options_page;
+  return { id: x.id, name: x.name, version: x.version, description: m.description?.startsWith('__MSG') ? '' : m.description, options: options ? new URL(options, x.url).href : null, button: !!(m.action || m.browser_action || m.page_action), pinned: !settings.extHidden.includes(x.id) };
+}).sort((a, b) => a.name.localeCompare(b.name));
+async function removeExtension(w, id) {
+  const x = session.defaultSession.extensions.getExtension(id); if (!x) return;
+  const r = await dialog.showMessageBox(w.bw, { message: `Remove ${x.name}?`, buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1 });
+  if (r.response !== 0) return;
+  await webStore.uninstallExtension(id, { session: session.defaultSession, extensionsPath: EXT });
+  if (settings.extHidden.includes(id)) setSettings({ extHidden: settings.extHidden.filter((h) => h !== id) });
+  pageEvent('extensions');
+}
+function extensionMenu(w, id) {
+  const x = extensionList().find((e) => e.id === id); if (!x) return null;
+  const own = ctx.extensions.ctx?.store?.buildMenuItems?.(id, 'browser_action') || []; // entries the extension adds to its own button
+  const m = Menu.buildFromTemplate([{ label: menuText(x.name), enabled: false }, { type: 'separator' }]);
+  own.forEach((i) => m.append(i));
+  for (const i of [...(own.length ? [{ type: 'separator' }] : []), { label: 'Options', enabled: !!x.options, click: () => w.open(x.options) }, { label: x.pinned ? 'Unpin from toolbar' : 'Pin to toolbar', click: () => ui.extPin(w, id) }, { label: 'Manage extensions', click: () => w.show('extensions') }, { type: 'separator' }, { label: 'Remove...', click: () => removeExtension(w, id) }]) m.append(new MenuItem(i));
+  return m;
+}
+// Keeps an extension's pop-up inside the screen; a tall one scrolls instead of being cut off.
+function fitPopup(p) {
+  p.on('moved', () => {
+    const b = p.browserWindow; if (!b || b.isDestroyed() || !p.parent) return;
+    const r = b.getBounds(), a = screen.getDisplayMatching(p.parent.getBounds()).workArea, right = Math.min(a.x + a.width, p.parent.getBounds().x + p.parent.getBounds().width) - 8;
+    const y = Math.max(a.y, Math.min(r.y, a.y + a.height - 200));
+    b.setBounds({ x: Math.max(a.x, Math.min(r.x, right - r.width)), y, width: r.width, height: Math.min(r.height, a.y + a.height - y - 8) });
+  });
+  // A page that never changes after loading reports no size, and would stay invisible: measure it the same way.
+  p.whenReady().then(async () => {
+    await new Promise((r) => setTimeout(r, 150));
+    const js = (code) => p.browserWindow?.webContents.executeJavaScript(code), ok = () => p.hidden && !p.isDestroyed();
+    if (!ok()) return;
+    const width = await js("(()=>{const e=document.documentElement,w=e.style.width;e.style.width='min-content';const n=Math.max(e.scrollWidth,document.body.scrollWidth);e.style.width=w;return n})()"); if (!ok()) return;
+    p.setSize({ width, height: 600 }); await new Promise((r) => setTimeout(r, 60));
+    const height = await js('Math.ceil(document.documentElement.getBoundingClientRect().height)'); if (!ok()) return;
+    p.setSize({ width, height }); p.updatePosition(); p.show();
+  }).catch((e) => console.error('extension pop-up:', e.message));
+}
 async function setupExtensions() {
   const ses = session.defaultSession;
   ElectronChromeExtensions.handleCRXProtocol(ses);
@@ -639,6 +695,7 @@ async function setupExtensions() {
     createWindow: async (d) => { const w = ctx.newWindow(); for (const u of [].concat(d.url || NEWTAB)) w.open(u); return w.bw; },
     removeWindow: (bw) => bw.close(),
   });
+  ctx.extensions.on('browser-action-popup-created', fitPopup);
   await webStore.installChromeWebStore({
     session: ses, extensionsPath: EXT, minimumManifestVersion: 2, autoUpdate: true,
     beforeInstall: async (d) => ({ action: await askExtension(ctx.last, { name: d.localizedName, manifest: d.manifest, icon: d.icon }) ? 'allow' : 'deny' }),

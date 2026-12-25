@@ -1,4 +1,4 @@
-import { icon, el, fav, host, mb, applyLook } from '/icons.js';
+import { icon, el, fav, host, mb, letter, applyLook } from '/icons.js';
 const { vx } = window, box = document.getElementById('box');
 const call = (c, a) => vx.call(c, a);
 let ytTab = 'play', kind = '', D = null, timer = 0;
@@ -94,6 +94,19 @@ async function control() {
   q('hot').replaceChildren(...m.tabs.map((t) => el('div', {}, fav({ ...t, url: t.title }), el('span', { className: 't' }, t.title), el('em', {}, `${mb(t.ram)}  ${t.cpu}%`), el('button', { title: t.active ? 'Close tab' : 'Put to sleep', ariaLabel: t.active ? 'Close tab' : 'Put to sleep', html: icon(t.active ? 'stop' : 'moon', 15), onclick: () => call('kill', t.id).then(control) }))));
 }
 
+function extensions() {
+  const l = D.extensions || [], name = (x) => x.name.replace(/ for (Chrome|Opera( GX)?|Edge|Brave)\b/i, '');
+  const small = (i, label, fn, on) => el('button', { className: on ? 'on' : '', title: label, ariaLabel: label, html: icon(i, 16), onclick: fn });
+  box.replaceChildren(el('div', { className: 'pad exts' }, el('h2', {}, 'Extensions'),
+    l.length ? el('p', {}, 'Click one to open it. The pin keeps its button on the toolbar.') : el('p', {}, 'You have no extensions yet.'),
+    el('div', { className: 'list' }, l.map((x) => el('div', {},
+      el('button', { className: 'm', title: x.name, onclick: () => (x.button ? call('extOpen', x.id) : x.options ? call('openUrl', { url: x.options, newTab: true }) : call('show', 'extensions')) }, el('img', { src: `crx://extension-icon/${x.id}/32/2`, width: 20, height: 20, alt: '', onerror: (e) => e.target.replaceWith(letter(x.name, x.name)) }), el('span', {}, name(x))),
+      x.options && small('gear', `Options for ${name(x)}`, () => { call('hideOverlay'); call('openUrl', { url: x.options, newTab: true }); }),
+      small('trash', `Remove ${name(x)}`, () => call('extRemove', x.id)),
+      x.button && small('pin', x.pinned ? `Unpin ${name(x)}` : `Pin ${name(x)}`, async () => { D.extensions = await call('extPin', x.id); extensions(); }, x.pinned)))),
+    el('div', { className: 'ends' }, el('button', { className: 'btn', onclick: () => call('show', 'extensions') }, 'Manage extensions'))));
+}
+
 new ResizeObserver(() => { if (kind) call('overlaySize', box.offsetHeight); }).observe(box);
 addEventListener('keydown', (e) => { if (e.key === 'Escape') call('hideOverlay'); });
 vx.on(async (name, d) => {
@@ -103,6 +116,7 @@ vx.on(async (name, d) => {
     if (kind === 'suggest') suggest(d);
     if (kind === 'shield') { box.replaceChildren(); shield(); }
     if (kind === 'youtube') { D.state = await call('yt', { name: 'state' }); youtube(); }
+    if (kind === 'extensions') extensions();
     if (kind === 'control') { box.replaceChildren(); await control(); timer = setInterval(control, 1500); }
     if (!same) { box.classList.remove('in'); void box.offsetWidth; box.classList.add('in'); }
     call('overlaySize', box.offsetHeight);

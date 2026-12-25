@@ -178,7 +178,7 @@ function readProfile({ dir: profile, kind }) {
     errors,
   };
   return {
-    bookmarks: attempt('bookmarks', () => readBookmarks(profile), []),
+    bookmarks: attempt('bookmarks', () => (has(profile, 'Bookmarks') ? readBookmarks(profile) : []), []),
     history: attempt('history', () => readHistory(profile), []),
     icons: attempt('site icons', () => readIcons(profile), []), extras: attempt('settings', () => readExtras(profile), {}),
     ...attempt('open tabs', () => readTabs(profile), { tabs: [], stale: false }),

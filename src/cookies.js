@@ -30,11 +30,35 @@ function copyLocked(src, name, dir) {
 }
 
 const SAMESITE = { '-1': 'unspecified', 0: 'no_restriction', 1: 'lax', 2: 'strict' };
+// Newer versions put a hash of the site in front of the value; left in, every imported sign-in is garbage.
+const stripHost = (host, plain) => (plain.length >= 32 && plain.subarray(0, 32).equals(crypto.createHash('sha256').update(host).digest()) ? plain.subarray(32) : plain);
 const rowToCookie = (host, name, value, path_, secure, httpOnly, expires, samesite) => {
   if (value == null) return null;
   const h = host.replace(/^\./, '');
-  return { url: `${secure ? 'https' : 'http'}://${h}${path_ || '/'}`, name, value, domain: host, path: path_ || '/', secure: !!secure, httpOnly: !!httpOnly, sameSite: SAMESITE[samesite] ?? 'unspecified', ...(expires ? { expirationDate: expires } : {}) };
+  return { url: `${secure ? 'https' : 'http'}://${h}${path_ || '/'}`, name, value, ...(host.startsWith('.') && { domain: host }), path: path_ || '/', secure: !!secure, httpOnly: !!httpOnly, sameSite: samesite === 0 && !secure ? 'unspecified' : SAMESITE[samesite] ?? 'unspecified', ...(expires ? { expirationDate: expires } : {}) };
 };
+
+// Expiry is divided in the query: in microseconds it is too big for a JavaScript number and the read throws.
+function decode(db, key) {
+  const out = []; let total = 0, appBound = 0, legacy = 0;
+  for (const r of db.prepare('SELECT host_key, name, encrypted_value, path, is_secure, is_httponly, expires_utc/1000000 AS expires, samesite FROM cookies').all()) {
+    total++;
+    const v = Buffer.from(r.encrypted_value), tag3 = v.length >= 3 && v.toString('latin1', 0, 3);
+    let plain;
+    try {
+      if (tag3 === 'v20') { appBound++; continue; } // tied to the other browser; unreadable here
+      if (tag3 === 'v10' || tag3 === 'v11') {
+        const d = crypto.createDecipheriv('aes-256-gcm', key, v.subarray(3, 15)); d.setAuthTag(v.subarray(v.length - 16));
+        plain = stripHost(r.host_key, Buffer.concat([d.update(v.subarray(15, v.length - 16)), d.final()])).toString('utf8');
+      } else { if (legacy++ > 80) continue; plain = dpapi(v).toString('utf8'); } // very old, per-value DPAPI; capped so one profile can't spawn a process storm
+    } catch { continue; }
+    const exp = r.expires ? r.expires - 11644473600 : 0;
+    if (exp && exp <= Date.now() / 1000) continue; // expired
+    const c = rowToCookie(r.host_key, r.name, plain, r.path, r.is_secure, r.is_httponly, exp, r.samesite);
+    if (c) out.push(c);
+  }
+  return { cookies: out, total, appBound };
+}
 
 // profile = the dir with Cookies/Network; root = the User Data dir with Local State.
 function chromiumCookies(profile, root) {
@@ -51,24 +75,7 @@ function chromiumCookies(profile, root) {
     catch (e) { if (e.code === 'EBUSY' || e.code === 'EPERM') throw new Error('locked'); throw e; }
     const db = new DatabaseSync(path.join(dir, 'Cookies'));
     try {
-      const out = []; let total = 0, appBound = 0, legacy = 0;
-      for (const r of db.prepare('SELECT host_key, name, encrypted_value, path, is_secure, is_httponly, expires_utc, samesite FROM cookies').all()) {
-        total++;
-        const v = Buffer.from(r.encrypted_value), tag3 = v.length >= 3 && v.toString('latin1', 0, 3);
-        let plain;
-        try {
-          if (tag3 === 'v20') { appBound++; continue; } // tied to the other browser; unreadable here
-          if (tag3 === 'v10' || tag3 === 'v11') {
-            const d = crypto.createDecipheriv('aes-256-gcm', key, v.subarray(3, 15)); d.setAuthTag(v.subarray(v.length - 16));
-            plain = Buffer.concat([d.update(v.subarray(15, v.length - 16)), d.final()]).toString('utf8');
-          } else { if (legacy++ > 80) continue; plain = dpapi(v).toString('utf8'); } // very old, per-value DPAPI; capped so one profile can't spawn a process storm
-        } catch { continue; }
-        const exp = r.expires_utc ? Math.round(r.expires_utc / 1e6 - 11644473600) : 0;
-        if (exp && exp <= Date.now() / 1000) continue; // expired
-        const c = rowToCookie(r.host_key, r.name, plain, r.path, r.is_secure, r.is_httponly, exp, r.samesite);
-        if (c) out.push(c);
-      }
-      return { cookies: out, total, appBound };
+      return decode(db, key);
     } finally { db.close(); }
   } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} }, 500); } }
 }
@@ -81,7 +88,7 @@ function firefoxCookies(profile) {
     try { copyLocked(file, 'c', dir); } catch (e) { if (e.code === 'EBUSY' || e.code === 'EPERM') throw new Error('locked'); throw e; }
     const db = new DatabaseSync(path.join(dir, 'c'));
     try {
-      const rows = db.prepare('SELECT host, name, value, path, isSecure, isHttpOnly, expiry, sameSite FROM moz_cookies').all();
+      const rows = db.prepare('SELECT host, name, value, path, isSecure, isHttpOnly, expiry, sameSite FROM moz_cookies').all().map((r) => (r.expiry > 1e11 ? { ...r, expiry: Math.floor(r.expiry / 1000) } : r)); // newer versions count in milliseconds
       const now = Date.now() / 1000;
       const cookies = rows.filter((r) => !(r.expiry && r.expiry <= now)).map((r) => rowToCookie(r.host, r.name, r.value, r.path, r.isSecure, r.isHttpOnly, r.expiry || 0, r.sameSite)).filter(Boolean);
       return { cookies, total: rows.length, appBound: 0 };
@@ -94,4 +101,4 @@ function readCookies(src) {
   catch (e) { return { cookies: [], total: 0, appBound: 0, error: e.message }; }
 }
 
-module.exports = { readCookies, _dpapi: dpapi, _rowToCookie: rowToCookie };
+module.exports = { readCookies, _dpapi: dpapi, _rowToCookie: rowToCookie, _stripHost: stripHost, _decode: decode };

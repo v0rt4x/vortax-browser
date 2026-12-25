@@ -125,7 +125,7 @@ const views = {
     const all = await call('extensions');
     frame('Extensions', el('p', {}, 'Add extensions from the extension store or from a file. Most work. Ones that change the proxy or block requests themselves do not, because VORTAX handles both.'),
       el('div', { className: 'chips' }, el('button', { className: 'btn main', style: 'background:var(--a);color:var(--ink)', onclick: () => call('open', { url: 'https://chromewebstore.google.com/category/extensions', newTab: true }) }, 'Open the extension store'), el('button', { className: 'btn', style: 'color:var(--text)', onclick: async () => { const r = await call('extensionFile'); if (r) toast(r.error || `${r.name} added`); views.extensions(); } }, 'Install a CRX file'), el('button', { className: 'btn', style: 'color:var(--text)', onclick: () => { location.href = 'vortax://import/'; } }, 'Bring over from your old browser')),
-      all.length ? all.map((x) => el('div', { className: 'item' }, el('img', { src: `crx://extension-icon/${x.id}/32/2`, width: 26, height: 26, alt: '', onerror: (e) => e.target.replaceWith(letter(x.name, x.name)) }), el('div', { className: 'm', style: 'cursor:default' }, el('span', {}, `${x.name} ${x.version}`), el('small', {}, x.description || '')), el('span', { className: 'a', style: 'opacity:1' }, x.options && ib('gear', 'Options', () => call('open', { url: x.options, newTab: true })), ib('trash', 'Remove', async () => { await call('extensionRemove', x.id); views.extensions(); })))) : el('p', { className: 'empty' }, 'No extensions yet.'));
+      all.length ? all.map((x) => el('div', { className: 'item' }, el('img', { src: `crx://extension-icon/${x.id}/32/2`, width: 26, height: 26, alt: '', onerror: (e) => e.target.replaceWith(letter(x.name, x.name)) }), el('div', { className: 'm', style: 'cursor:default' }, el('span', {}, `${x.name} ${x.version}`), el('small', {}, x.description || '')), el('span', { className: 'a', style: 'opacity:1' }, x.button && ib('pin', x.pinned ? 'Unpin from toolbar' : 'Pin to toolbar', async (e) => { await call('extPin', x.id); views.extensions(); }), x.options && ib('gear', 'Options', () => call('open', { url: x.options, newTab: true })), ib('trash', 'Remove', async () => { await call('extensionRemove', x.id); views.extensions(); })))) : el('p', { className: 'empty' }, 'No extensions yet.'));
   },
 
   async passwords() {
@@ -153,19 +153,20 @@ const views = {
     };
     frame('Import', el('p', {}, 'VORTAX only reads from the other browser. Nothing there is changed or removed. You can import from each one in turn.'), chips,
       el('h2', {}, 'Bookmarks, history, tabs, sign-ins and settings'), el('p', {}, 'Close the other browser first. That lets VORTAX bring the tabs you have open now and your sign-ins, so you stay logged in without signing in again.'),
-      row('Bring my sign-ins (stay logged in)', 'Needs the other browser closed. A few sites that newer Chrome and Edge lock to themselves will still ask you to sign in once.', wantCookies),
+      row('Bring my sign-ins (stay logged in)', 'Needs the other browser closed. Newer Chrome and Edge lock sign-ins to themselves, so from those two you sign in once to each site here.', wantCookies),
       el('button', { className: 'btn main', onclick: async (e) => { const b = e.target; b.disabled = true; b.textContent = 'Importing...'; const r = await call('importFrom', { id: src.id, cookies: wantCookies.checked }).catch((x) => ({ error: x.message })); b.disabled = false; b.textContent = 'Import again';
         out.replaceChildren(el('div', { className: 'result' }, r.error || [el('b', {}, 'Done. '), `Added ${r.bookmarks} bookmarks and shortcuts, ${r.history.toLocaleString('en')} history entries and ${r.tabs} tabs. `, r.tabs ? (r.where === 'here' ? 'The tabs are in your tab strip, and each one loads when you click it. ' : 'The tabs are in the "Imported" workspace on the left. ') : '', r.extras.length ? `Also set: ${r.extras.join(', ')}. ` : '', signinLine(r.signins), r.stale ? 'That browser is open, so these tabs come from an earlier session. Close it and import again for the latest ones. ' : '', r.errors.length ? `Not read: ${r.errors.join('; ')}` : ''])); } }, 'Import now'), out,
       el('h2', {}, 'Extensions'), el('p', {}, 'Their settings and sign-ins start fresh here.'), ext,
-      el('h2', {}, 'Passwords'), el('p', {}, 'Browsers lock their passwords, so export them there first: open its password manager settings, choose to export or download them, then pick that file here.'), el('button', { className: 'btn main', onclick: importPw }, 'Choose the passwords file'),
-      el('h2', {}, 'Not possible to move'), el('p', {}, 'Site sign-ins (cookies) are locked to the other browser, so sign in once to each site here.'));
+      el('h2', {}, 'Passwords'), el('p', {}, 'Browsers lock their passwords, so export them there first: open its password manager settings, choose to export or download them, then pick that file here.'), el('button', { className: 'btn main', onclick: importPw }, 'Choose the passwords file'));
     await draw();
   },
 };
 function signinLine(s) {
   if (!s) return '';
-  if (s.locked) return 'Your sign-ins were not brought because the other browser is open — close it and import again to stay logged in. ';
+  if (s.locked) return 'Your sign-ins were not brought because the other browser is open. Close it and import again to stay logged in. ';
   if (s.error) return `Sign-ins could not be read: ${s.error} `;
+  if (!s.ok && s.appBound) return `That browser locks its sign-ins to itself (${s.appBound.toLocaleString('en')} of them), so no other browser can use them. Sign in once to each site here. `;
+  if (!s.ok) return 'There were no sign-ins to bring. ';
   return `Brought ${s.ok.toLocaleString('en')} sign-ins, so you stay logged in${s.appBound ? `; ${s.appBound} that ${'the browser'} locks to itself still need a fresh login` : ''}. `;
 }
 async function importPw() { const r = await call('importPasswords'); if (!r) return; toast(r.error || `${r.count} passwords imported${r.deleted ? ', file deleted' : ''}`); if (!r.error && page === 'passwords') views.passwords(); }
