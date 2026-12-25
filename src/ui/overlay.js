@@ -1,4 +1,4 @@
-import { icon, el, fav, host, mb } from '/icons.js';
+import { icon, el, fav, host, mb, applyLook } from '/icons.js';
 const { vx } = window, box = document.getElementById('box');
 const call = (c, a) => vx.call(c, a);
 let ytTab = 'play', kind = '', D = null, timer = 0;
@@ -99,7 +99,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') call('hideOverlay')
 vx.on(async (name, d) => {
   if (name === 'show') {
     const same = kind === d.kind; kind = d.kind; D = d; clearInterval(timer);
-    if (d.settings) { document.documentElement.dataset.accent = d.settings.accent; document.body.className = d.settings.motion ? '' : 'still'; }
+    if (d.settings) { applyLook(d.settings); document.body.className = d.settings.motion ? '' : 'still'; }
     if (kind === 'suggest') suggest(d);
     if (kind === 'shield') { box.replaceChildren(); shield(); }
     if (kind === 'youtube') { D.state = await call('yt', { name: 'state' }); youtube(); }

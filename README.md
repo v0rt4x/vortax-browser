@@ -1,1 +1,90 @@
-# vortax-browser
+<div align="center">
+
+# VORTAX
+
+**A private, fast, beautiful Windows browser.**
+
+Built on Electron + Chromium. Anonymous browsing with a bundled hidden network, a powerful ad & tracker blocker, a full YouTube enhancement suite, one-click import from any major browser, and automatic updates.
+
+</div>
+
+---
+
+## Why VORTAX
+
+VORTAX is a desktop browser for people who want privacy without the hassle — it hides your connection on demand, blocks ads and trackers out of the box, and brings everything over from your old browser so it feels like you never left. Underneath it's Chromium, so sites, extensions and web apps just work.
+
+## Features
+
+### 🕵️ Privacy & anonymity
+- **Hidden mode** — routes all traffic through a **bundled Tor network** (no setup, no separate app). Connects automatically and swaps your exit IP on demand, like a built-in VPN.
+- **Fast mode** — direct connection for full speed; scores **100% on privacy leak checkers** (no WebRTC IP leak).
+- **Proxy mode** — bring your own SOCKS/HTTP proxy.
+- **Anti-fingerprinting** — spoofs timezone, language, user-agent and client-hints so your real location and setup stay hidden; presents as genuine Chrome.
+- **WebRTC leak protection**, encrypted password vault (Windows DPAPI / safeStorage), and **no telemetry**.
+
+### 🛡️ Ad & tracker blocking
+- High-performance blocker powered by the Ghostery/uBO engine with cosmetic filtering.
+- **Resists anti-adblock** walls, toggleable per your preference (on by default).
+- Blocks ads, trackers and annoyances site-wide for a faster, cleaner web.
+
+### ▶️ YouTube enhancement suite
+Turn YouTube into a premium experience:
+- **Ambient light** — immersive glow around the player, with an **automatic (AI) mode** that reads each frame for colour, brightness and black-bars, plus full **manual** controls.
+- **SponsorBlock** — auto-skip sponsors and intros.
+- Playback speed, quality lock, loop & **A–B repeat**, pop-out **picture-in-picture**, **sleep timer**, **audio-only** mode.
+- **Volume boost**, **equalizer** (bass / voice / music / night), per-video picture filters.
+- Dark theatre mode, focus mode, hide end-cards / Shorts.
+
+### 🧩 Extensions
+- Install from the **Chrome Web Store** and load local **`.crx`** files — your favourite extensions, just like Chrome.
+
+### 📥 Bring over your old browser
+One-click import from **Opera GX, Opera, Chrome, Edge, Brave, Vivaldi, Chromium and Firefox**:
+- Bookmarks & folders, history, pinned tabs, search engine, downloads folder, zoom levels, extensions, saved passwords, and real site icons.
+- **Cookies & sessions too** — so you stay signed in and it feels like you never switched browsers.
+
+### 🎨 Design & experience
+- Sleek dark UI with smooth animations and an **opening intro animation**.
+- **Modern synthesized interface sounds** for typing, tabs and actions.
+- Built-in **side panel** for your apps (WhatsApp, Telegram, Discord, Instagram, Spotify, ChatGPT, Claude and more) with real logos.
+- **Themes** — preset accent colours plus **your own custom colour by hex code**.
+- Tabs, split-view, bookmarks bar, downloads manager, per-site zoom.
+
+### 🔄 Automatic updates
+- Self-updates in the background from GitHub Releases — see [`RELEASING.md`](RELEASING.md).
+
+## Install
+
+Download the latest **`VORTAX-Setup-x.y.z.exe`** from the [Releases page](https://github.com/v0rt4x/vortax-browser/releases) and run it.
+
+> The installer is currently unsigned, so Windows SmartScreen shows a warning on first run — click **More info → Run anyway**. Installing to a drive with free space (e.g. `D:`) is recommended.
+
+## Build from source
+
+Requires [Node.js](https://nodejs.org) (LTS) on Windows.
+
+```bash
+npm install        # install dependencies
+npm start          # run VORTAX in development
+npm test           # build + run the test suite
+npm run dist       # build the Windows installer into dist/
+```
+
+Publishing a new release (version bump + upload) is documented in [`RELEASING.md`](RELEASING.md).
+
+## Privacy note
+
+VORTAX is built for privacy, but no tool is magic:
+- **Hidden mode** hides *who* you are, not the fact that you're using a hidden network — public exit nodes are detectable as Tor, and sites may flag or block them. For a hidden-and-undetectable IP, use **Fast mode with a VPN**.
+- Signing in to some services (e.g. Google) over the hidden network may be blocked by the service itself; use Fast mode for those.
+
+## License
+
+Third-party components are listed in [`build/licenses/third-party.txt`](build/licenses). This project bundles Tor, the Ghostery adblocker engine, Electron/Chromium and other open-source software, each under its own license.
+
+---
+
+<div align="center">
+Made with care. Not affiliated with any other browser or network.
+</div>

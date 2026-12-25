@@ -1,4 +1,4 @@
-import { icon, APPS, el, fav, host, logo } from '/icons.js';
+import { icon, APPS, el, fav, host, logo, applyLook } from '/icons.js';
 import { play, prepare } from '/sound.js';
 const $ = (id) => document.getElementById(id);
 const { vx } = window;
@@ -65,7 +65,7 @@ $('tools').append(
 const pretty = (u) => (/^vortax:\/\/newtab/.test(u) ? '' : u.replace(/^https:\/\/(www\.)?/, '').replace(/^([^/?#]+)\/$/, '$1'));
 let markKey = '', barId = 0, lastState = '';
 function draw() {
-  document.documentElement.dataset.accent = S.accent;
+  applyLook(S);
   document.body.className = `${S.priv ? 'priv' : ''} ${S.motion ? '' : 'still'}`;
   drawTabs(); drawSide();
   $('back').disabled = !S.back; $('fwd').disabled = !S.forward;
@@ -94,7 +94,7 @@ function draw() {
       const b = S.bar, send = (v) => call('answer', { id: b.id, value: v });
       const user = b.fields && el('input', { placeholder: 'Name', ariaLabel: 'Name' }), pass = b.fields && el('input', { type: 'password', placeholder: 'Password', ariaLabel: 'Password' });
       const val = (v) => (b.fields && v ? { user: user.value, pass: pass.value } : v);
-      f.replaceChildren(el('span', { className: 'm' }, b.text), user, pass, ...b.buttons.map(([l, v], i) => el('button', { type: i ? 'button' : 'submit', className: i ? '' : 'main', onclick: i ? () => send(val(v)) : null }, l)), el('button', { type: 'button', ariaLabel: 'Dismiss', html: icon('stop', 14), style: 'background:none;padding:0 6px', onclick: () => send(null) }));
+      f.replaceChildren(...[el('span', { className: 'm' }, b.text), user, pass, ...b.buttons.map(([l, v], i) => el('button', { type: i ? 'button' : 'submit', className: i ? '' : 'main', onclick: i ? () => send(val(v)) : null }, l)), el('button', { type: 'button', ariaLabel: 'Dismiss', html: icon('stop', 14), style: 'background:none;padding:0 6px', onclick: () => send(null) })].filter(Boolean));
       f.onsubmit = (e) => { e.preventDefault(); if (b.buttons.length) send(val(b.buttons[0][1])); };
       f.style.animation = 'none'; void f.offsetWidth; f.style.animation = '';
     }

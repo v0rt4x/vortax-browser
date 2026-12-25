@@ -110,7 +110,7 @@ const DEFAULTS = {
   hideTimezone: true, directCalls: false, httpsFirst: true, forgetOnExit: false,
   adblock: true, adblockOff: [], popups: true, stripTracking: true, cookieBanners: true,
   engine: 'duckduckgo', suggest: false, startup: 'restore', askDownload: false, downloadDir: '', zooms: {},
-  accent: 'vortex', motion: true, intro: true, sounds: true, soundPack: 'aurora', keyStyle: 'creamy', soundVolume: 50, keySounds: 'all', forceDark: false, showBookmarks: true, wallpaper: 'vortex',
+  accent: 'vortex', accentColor: '', motion: true, intro: true, sounds: true, soundPack: 'aurora', keyStyle: 'creamy', soundVolume: 50, keySounds: 'all', forceDark: false, showBookmarks: true, wallpaper: 'vortex',
   ramLimit: 0, netLimit: 0, sleepMinutes: 30, gameMode: false,
   gestures: true,
   yt: { sponsor: true, shorts: false, dark: true, ambient: true, glowAuto: true, glowPower: 60, glowSize: 60, glowColour: 150, dislikes: false, quality: 'auto', stillWatching: true, autoPip: false, theater: false, focus: false, endCards: false, eq: 'off' },

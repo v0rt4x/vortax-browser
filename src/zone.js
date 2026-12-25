@@ -7,7 +7,7 @@ const ZONES = { de: 'Europe/Berlin', nl: 'Europe/Amsterdam', fr: 'Europe/Paris',
 const major = process.versions.chrome?.split('.')[0];
 const UA = {
   userAgent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`, acceptLanguage: 'en-US,en', platform: 'Win32',
-  userAgentMetadata: { brands: [{ brand: 'Chromium', version: major }, { brand: 'Not_A Brand', version: '24' }], fullVersionList: [{ brand: 'Chromium', version: `${major}.0.0.0` }, { brand: 'Not_A Brand', version: '24.0.0.0' }], fullVersion: `${major}.0.0.0`, platform: 'Windows', platformVersion: '15.0.0', architecture: 'x86', model: '', mobile: false, bitness: '64', wow64: false },
+  userAgentMetadata: { brands: [{ brand: 'Chromium', version: major }, { brand: 'Google Chrome', version: major }, { brand: 'Not_A Brand', version: '24' }], fullVersionList: [{ brand: 'Chromium', version: `${major}.0.0.0` }, { brand: 'Google Chrome', version: `${major}.0.0.0` }, { brand: 'Not_A Brand', version: '24.0.0.0' }], fullVersion: `${major}.0.0.0`, platform: 'Windows', platformVersion: '15.0.0', architecture: 'x86', model: '', mobile: false, bitness: '64', wow64: false },
 };
 const valid = (z) => { try { new Intl.DateTimeFormat('en', { timeZone: z }); return true; } catch { return false; } };
 

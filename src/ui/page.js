@@ -1,9 +1,9 @@
-import { icon, APPS, el, fav, host, letter, logo } from '/icons.js';
+import { icon, APPS, el, fav, host, letter, logo, applyLook } from '/icons.js';
 import { play, styles, keyboards } from '/sound.js';
 const { vx } = window, app = document.getElementById('app'), page = location.hostname;
 const call = (c, a) => vx.call(c, a);
 const toast = (t) => { const n = document.getElementById('toast'); n.textContent = t; n.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => n.classList.remove('on'), 3200); };
-const look = (s) => { document.documentElement.dataset.accent = s.accent; document.body.classList.toggle('still', !s.motion); };
+const look = (s) => { applyLook(s); document.body.classList.toggle('still', !s.motion); };
 const ib = (i, label, fn) => el('button', { className: 'ib', title: label, ariaLabel: label, html: icon(i, 16), onclick: fn });
 const NAV = [['settings', 'gear', 'Settings'], ['history', 'clock', 'History'], ['bookmarks', 'star', 'Bookmarks'], ['downloads', 'down', 'Downloads'], ['extensions', 'puzzle', 'Extensions'], ['passwords', 'key', 'Passwords'], ['import', 'inbox', 'Import']];
 const frame = (title, ...kids) => { document.title = title; const main = el('main', {}, el('h1', {}, title), ...kids); app.replaceChildren(el('div', { className: 'wrap' }, el('nav', { className: 'nav' }, NAV.map(([p, i, t]) => el('button', { className: p === page ? 'on' : '', html: icon(i), onclick: () => { location.href = `vortax://${p}/`; } }, t))), main)); return main; };
@@ -59,7 +59,10 @@ const views = {
       el('div', { className: 'row' }, el('div', {}, 'Filter lists', el('small', {}, d.filters ? `Updated ${new Date(d.filters).toLocaleString()}` : 'Using the lists that came with VORTAX. They update by themselves every day.')), el('button', { className: 'btn', onclick: async (e) => { e.target.disabled = true; e.target.textContent = 'Updating...'; const r = await call('updateFilters'); toast(r.error ? `Could not update: ${r.error}` : 'Filter lists are up to date'); views.settings(); } }, 'Update now')),
       s.adblockOff.length > 0 && el('div', { className: 'row' }, el('div', {}, 'Ads allowed on'), el('div', { className: 'chips' }, s.adblockOff.map((h) => el('button', { className: 'on', title: 'Block ads here again', onclick: () => set({ adblockOff: s.adblockOff.filter((x) => x !== h) }, true) }, `${h}  ×`)))),
       el('h2', {}, 'Look'),
-      el('div', { className: 'row' }, el('div', {}, 'Colour'), el('div', { className: 'sw' }, Object.entries(COL).map(([k, [p, q, t]]) => el('button', { className: s.accent === k ? 'on' : '', style: `--p:${p};--q:${q}`, title: t, ariaLabel: t, onclick: () => set({ accent: k }, true) })))),
+      el('div', { className: 'row' }, el('div', {}, 'Colour'), el('div', { className: 'sw' },
+        Object.entries(COL).map(([k, [p, q, t]]) => el('button', { className: s.accent === k ? 'on' : '', style: `--p:${p};--q:${q}`, title: t, ariaLabel: t, onclick: () => set({ accent: k }, true) })),
+        el('label', { className: s.accent === 'custom' ? 'on' : '', title: 'Custom colour', style: `--p:${/^#[0-9a-fA-F]{6}$/.test(s.accentColor || '') ? s.accentColor : '#8b7bff'};--q:#ffffff;position:relative;overflow:hidden` }, el('input', { type: 'color', value: /^#[0-9a-fA-F]{6}$/.test(s.accentColor || '') ? s.accentColor : '#8b7bff', style: 'position:absolute;inset:-6px;width:200%;height:200%;opacity:0;cursor:pointer', oninput: (e) => set({ accent: 'custom', accentColor: e.target.value }) })))),
+      el('div', { className: 'row' }, el('div', {}, 'Hex code'), el('input', { type: 'text', spellcheck: false, maxLength: 7, placeholder: '#8b7bff', value: s.accent === 'custom' ? (s.accentColor || '') : '', style: 'width:120px;background:var(--lift);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:8px 11px', oninput: (e) => { const v = e.target.value.trim(); if (/^#[0-9a-fA-F]{6}$/.test(v)) set({ accent: 'custom', accentColor: v }); } })),
       pick('wallpaper', 'New tab background', null, [['vortex', 'Vortex'], ['plain', 'Plain'], ['custom', 'My picture']]),
       s.wallpaper === 'custom' && el('div', { className: 'row' }, el('div', {}, 'Picture'), el('button', { className: 'btn', onclick: async () => { if (await call('wallpaper')) toast('Background changed'); } }, 'Choose a picture')),
       sw('forceDark', 'Dark mode on every website', 'Needs a restart.', true), sw('motion', 'Animations'), sw('intro', 'Opening animation', 'Plays when VORTAX starts. Click to skip it.'), sw('showBookmarks', 'Show the bookmarks bar'), sw('gestures', 'Mouse gestures', 'Hold the right button and drag: left goes back, right goes forward, down opens a tab, up reloads.'),

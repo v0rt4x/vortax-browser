@@ -11,6 +11,14 @@ const P = {
 export const icon = (n, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[n] || P.tab}"/></svg>`;
 export const APPS = { whatsapp: ['WhatsApp', 'Wa', '#3ddc84'], telegram: ['Telegram', 'Te', '#4db5f5'], discord: ['Discord', 'Di', '#8b95ff'], instagram: ['Instagram', 'In', '#ff6fa8'], messenger: ['Messenger', 'Me', '#5a9bff'], x: ['X', 'X', '#e8e6f5'], tiktok: ['TikTok', 'Tk', '#5fe3e0'], twitch: ['Twitch', 'Tw', '#b18cff'], spotify: ['Spotify', 'Sp', '#4ade80'], ytmusic: ['YouTube Music', 'Yt', '#ff6b6b'], claude: ['Claude', 'Cl', '#e8a07c'], chatgpt: ['ChatGPT', 'Gp', '#7fd6bd'], gemini: ['Gemini', 'Ge', '#8ab4ff'] };
 export const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) { if (v == null || v === false) continue; if (k === 'html') e.innerHTML = v; else if (k.startsWith('on')) e[k.toLowerCase()] = v; else if (k in e && k !== 'list' && k !== 'style') e[k] = v; else e.setAttribute(k, v === true ? '' : v); } e.append(...kids.flat().filter((k) => k != null && k !== false)); return e; };
+export const applyLook = (s) => {
+  const r = document.documentElement;
+  r.dataset.accent = s.accent;
+  if (s.accent === 'custom' && /^#[0-9a-fA-F]{6}$/.test(s.accentColor || '')) {
+    r.style.setProperty('--a', s.accentColor);
+    r.style.setProperty('--b', `color-mix(in srgb, ${s.accentColor} 55%, #ffffff)`);
+  } else { r.style.removeProperty('--a'); r.style.removeProperty('--b'); }
+};
 export const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 export const letter = (u, t) => { const h = host(u) || t || '?'; let n = 0; for (const c of h) n = (n * 31 + c.charCodeAt(0)) % 360; return el('span', { className: 'letter', style: `--h:${n}` }, h[0].toUpperCase()); };
 // The page's own icon, else the one remembered for that site, else a letter.
