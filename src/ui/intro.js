@@ -1,8 +1,9 @@
 // Opening animation: matter falls into the vortex, the logo lands, and the view
 // flies through it into the browser, which has been loading behind it all along.
 import { play, ready } from '/sound.js';
+import { applyLook } from '/icons.js';
 const q = new URLSearchParams(location.search);
-document.documentElement.dataset.accent = q.get('accent');
+applyLook({ accent: q.get('accent'), accentColor: q.get('color') });
 const css = getComputedStyle(document.documentElement), A = css.getPropertyValue('--a').trim(), B = css.getPropertyValue('--b').trim(), INK = css.getPropertyValue('--ink').trim();
 document.querySelector('h1').append(...[...'VORTAX'].map((l, i) => { const s = document.createElement('span'); s.textContent = l; s.style.setProperty('--i', i); return s; }));
 const c = document.getElementById('c'), g = c.getContext('2d'), HIT = 1.15, GO = 2.35, END = 3;

@@ -45,6 +45,7 @@ function youtube() {
       el('div', { className: 'grid' }, act('pip', 'pip', 'Pop out'), act('frame', 'shot', 'Save frame'), act('loop', 'reload', 'Loop', st.loop), act('ab', 'split', ['Repeat part', 'Set end', 'Stop part'][st.ab || 0], st.ab)),
       slider('Speed', 0.25, 4, 0.05, st.rate, (v) => `${+v.toFixed(2)}x`, (v) => run('rate', v)),
       row('Quality', 'Used for every video when the video offers it', pick([['auto', 'Automatic'], ['highres', 'Highest'], ['hd2160', '4K'], ['hd1440', '1440p'], ['hd1080', '1080p'], ['hd720', '720p'], ['large', '480p'], ['small', '240p']], y.quality, (v) => sy({ quality: v }))),
+      st.subs?.length > 0 && row('Subtitles', null, pick([['', 'Off'], ...st.subs.map((x) => [`${x.code}|${x.kind}`, x.name])], st.sub, (v) => { st.sub = v; run('subs', v); })),
       row('Keep watching in other tabs', 'The video pops out when you switch tab', toggle(y.autoPip, (v) => sy({ autoPip: v }))),
       row('Skip sponsors and intros', 'Uses SponsorBlock', toggle(y.sponsor, (v) => sy({ sponsor: v }))),
       row('Never ask "still watching?"', null, toggle(y.stillWatching, (v) => sy({ stillWatching: v }))),
@@ -57,9 +58,11 @@ function youtube() {
       el('h3', {}, 'This video\'s picture'), tune('brightness', 'Brightness'), tune('contrast', 'Contrast'), tune('saturate', 'Colour'),
       st.picture && el('button', { className: 'btn', onclick: async () => { await run('picture', null); youtube(); } }, 'Reset picture')],
     sound: () => [
+      row('Stable volume', 'Evens out loud and quiet parts', toggle(y.stable, (v) => sy({ stable: v }))),
+      row('Voice boost', 'Lifts speech above music and noise', toggle(y.voice, (v) => sy({ voice: v }))),
       row('Audio only', 'Turns the picture off and uses less data', toggle(st.audio, () => run('audio'))),
       slider('Volume boost', 1, 4, 0.1, st.boost, (v) => pct(v * 100), (v) => run('boost', v)),
-      el('h3', {}, 'Sound mode'), el('div', { className: 'pills' }, [['off', 'Normal'], ['bass', 'Bass'], ['music', 'Music'], ['voice', 'Clear voice'], ['night', 'Night']].map(([v, t]) => el('button', { className: y.eq === v ? 'on' : '', onclick: () => { sy({ eq: v }); youtube(); } }, t))),
+      el('h3', {}, 'Sound mode'), el('div', { className: 'pills' }, [['off', 'Normal'], ['bass', 'Bass'], ['music', 'Music'], ['night', 'Night']].map(([v, t]) => el('button', { className: y.eq === v ? 'on' : '', onclick: () => { sy({ eq: v }); youtube(); } }, t))),
       el('p', {}, y.eq === 'night' ? 'Loud parts are softened and quiet parts lifted.' : 'Applies to every video until you change it.')],
     page: () => [
       row('Always dark', null, toggle(y.dark, (v) => sy({ dark: v }))),
@@ -72,6 +75,28 @@ function youtube() {
   box.replaceChildren(el('div', { className: 'pad' }, el('h2', {}, 'YouTube tools'),
     el('div', { className: 'seg' }, [['play', 'Play'], ['light', 'Light'], ['sound', 'Sound'], ['page', 'Page']].map(([k, t]) => el('button', { className: ytTab === k ? 'on' : '', onclick: () => { ytTab = k; youtube(); } }, t))),
     el('div', { className: 'rows' }, views[ytTab]())));
+}
+
+// The same controls for players on any other site.
+function player() {
+  const st = D.state;
+  if (!st) { box.replaceChildren(el('div', { className: 'pad' }, el('h2', {}, 'Player tools'), el('p', {}, 'No player was found on this page. Start the video, then open this again.'))); return; }
+  const take = (r) => { if (r) { D.state = r; } }, run = async (name, value) => take(await call('player', { name, value })), save = async (p) => { take(await call('playerSet', p)); };
+  const pick = (list, val, fn) => el('select', { onchange: (e) => fn(+e.target.value) }, list.map(([v, t]) => el('option', { value: v, selected: v === val }, t)));
+  const slider = (label, min, max, step, val, fmt, fn) => { const v = el('span', { className: 'val' }, fmt(val)); return el('div', { className: 'row', style: 'display:block' }, el('div', { style: 'display:flex;justify-content:space-between' }, label, v), el('input', { type: 'range', min, max, step, value: val, ariaLabel: label, oninput: (e) => { v.textContent = fmt(+e.target.value); fn(+e.target.value); } })); };
+  const act = (c, i, t, on) => el('button', { className: on ? 'on' : '', onclick: async () => { await run(c); player(); }, html: icon(i, 19) }, t);
+  box.replaceChildren(el('div', { className: 'pad' }, el('h2', {}, 'Player tools'), el('p', {}, `For ${D.host.replace(/^www\./, '')}. Sound and light choices are remembered for this site.`),
+    el('div', { className: 'rows' },
+      st.video && el('div', { className: 'grid', style: 'grid-template-columns:1fr 1fr' }, act('pip', 'pip', 'Pop out'), act('loop', 'reload', 'Loop', st.loop)),
+      st.sound ? [row('Stable volume', 'Evens out loud and quiet parts', toggle(st.prefs.stable, (v) => save({ stable: v }))),
+        row('Voice boost', 'Lifts speech above music and noise', toggle(st.prefs.voice, (v) => save({ voice: v }))),
+        slider('Volume boost', 1, 4, 0.1, st.boost, (v) => `${Math.round(v * 100)}%`, (v) => run('boost', v))] : el('p', { className: 'hint' }, 'This player keeps its sound to itself, so stable volume and the boosts cannot be used here.'),
+      st.video && row('Ambient light', 'The video lights up the page around it', toggle(st.prefs.ambient, (v) => save({ ambient: v }))),
+      st.subs.length > 0 && row('Subtitles', null, pick([[-1, 'Off'], ...st.subs.map((t, i) => [i, t])], st.sub, (v) => run('subs', v))),
+      row('Sleep timer', st.sleep ? `Stops in ${st.sleep} min` : 'Fades out, then pauses', pick([[0, 'Off'], [15, '15 min'], [30, '30 min'], [60, '1 hour'], [90, '1.5 hours']], st.sleep ? [15, 30, 60, 90].find((x) => st.sleep <= x) : 0, (v) => run('sleep', v))),
+      slider('Speed', 0.25, 4, 0.05, st.rate, (v) => `${+v.toFixed(2)}x`, (v) => run('rate', v)),
+      st.quality && row('Quality', null, pick(st.quality.list.map((t, i) => [i, t]), st.quality.at, (v) => run('quality', v))),
+      st.video && (!st.quality || !st.subs.length) && el('p', { className: 'hint' }, `${[!st.subs.length && 'Subtitles', !st.quality && 'quality'].filter(Boolean).join(' and ').replace(/^q/, 'Q')}: use the player's own button. This player does not let the browser change ${!st.quality && !st.subs.length ? 'them' : 'it'}.`))));
 }
 
 async function control() {
@@ -117,6 +142,7 @@ vx.on(async (name, d) => {
     if (kind === 'shield') { box.replaceChildren(); shield(); }
     if (kind === 'youtube') { D.state = await call('yt', { name: 'state' }); youtube(); }
     if (kind === 'extensions') extensions();
+    if (kind === 'player') { box.replaceChildren(); D.state = await call('player', { name: 'state' }); player(); }
     if (kind === 'control') { box.replaceChildren(); await control(); timer = setInterval(control, 1500); }
     if (!same) { box.classList.remove('in'); void box.offsetWidth; box.classList.add('in'); }
     call('overlaySize', box.offsetHeight);

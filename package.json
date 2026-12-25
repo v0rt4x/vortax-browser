@@ -9,7 +9,7 @@
   "scripts": {
     "build": "node build/bundle.js",
     "start": "npm run build && electron .",
-    "test": "npm run build && node test/import.cjs && node test/cookies.cjs && node test/home.cjs && node test/smoke.mjs",
+    "test": "npm run build && node test/import.cjs && node test/cookies.cjs && node test/home.cjs && node test/player.mjs && node test/smoke.mjs",
     "engine": "node build/make-engine.js",
     "dist": "npm run build && node build/licenses.js && electron-builder --win nsis --publish never",
     "release": "npm run build && node build/licenses.js && electron-builder --win nsis --publish always"

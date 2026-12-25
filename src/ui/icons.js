@@ -16,7 +16,7 @@ export const applyLook = (s) => {
   r.dataset.accent = s.accent;
   if (s.accent === 'custom' && /^#[0-9a-fA-F]{6}$/.test(s.accentColor || '')) {
     r.style.setProperty('--a', s.accentColor);
-    r.style.setProperty('--b', `color-mix(in srgb, ${s.accentColor} 55%, #ffffff)`);
+    r.style.setProperty('--b', '#' + [1, 3, 5].map((i) => Math.round(parseInt(s.accentColor.slice(i, i + 2), 16) * 0.55 + 114.75).toString(16).padStart(2, '0')).join(''));
   } else { r.style.removeProperty('--a'); r.style.removeProperty('--b'); }
 };
 export const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };

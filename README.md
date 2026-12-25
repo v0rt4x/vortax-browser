@@ -34,7 +34,11 @@ Turn YouTube into a premium experience:
 - **SponsorBlock** — auto-skip sponsors and intros.
 - Playback speed, quality lock, loop & **A–B repeat**, pop-out **picture-in-picture**, **sleep timer**, **audio-only** mode.
 - **Volume boost**, **equalizer** (bass / voice / music / night), per-video picture filters.
+- **Stable volume**, **voice boost** and **subtitles**.
 - Dark theatre mode, focus mode, hide end-cards / Shorts.
+
+### 🎬 Player tools on other sites
+A button appears in the address bar when a page plays video: stable volume, voice boost, volume boost, ambient light, subtitles, sleep timer, speed, loop and pop-out. Sound and light choices are remembered per site. Subtitles and quality depend on the player: when it does not offer them to the browser, use its own button. Sound tools are switched off where using them would mute the video.
 
 ### 🧩 Extensions
 - Install from the **Chrome Web Store** and load local **`.crx`** files — your favourite extensions, just like Chrome.

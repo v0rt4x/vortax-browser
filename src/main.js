@@ -34,6 +34,7 @@ for (const kind of ['uncaughtException', 'unhandledRejection']) process.on(kind,
 const settingsFile = new JsonFile(path.join(DATA, 'settings.json'), DEFAULTS);
 const settings = settingsFile.data;
 for (const k of ['yt', 'home']) settings[k] = { ...DEFAULTS[k], ...settings[k] };
+if (settings.yt.eq === 'voice') Object.assign(settings.yt, { eq: 'off', voice: true }); // became its own switch
 
 // ---- engine switches (must be set before start-up) ------------------------
 const chromeUA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split('.')[0]}.0.0.0 Safari/537.36`;
@@ -394,7 +395,7 @@ function toggleBookmark(win) {
 const pruneIcons = () => ctx.history.pruneIcons(bookmarksFile.data.map((b) => siteOf(b.url)));
 async function clearData({ history = false, cookies = false, cache = false, downloads = false }, since = 0) {
   const s = session.defaultSession;
-  if (history) { ctx.history.clear(since); pruneIcons(); for (const w of wins) w.closed = []; }
+  if (history) { ctx.history.clear(since); settings.players = {}; settingsFile.save(); pruneIcons(); for (const w of wins) w.closed = []; }
   if (cookies) { await s.clearStorageData(); await s.clearAuthCache(); }
   if (cache) { await s.clearCache(); await s.clearCodeCaches({}); await s.clearHostResolverCache(); }
   if (downloads) { downloadsFile.data = downloadsFile.data.filter((d) => live.has(d.id)); saveDownloads(); }
@@ -541,7 +542,7 @@ const ui = {
   site: (w) => { const h = hostOf(w.current?.url || ''); if (!h) return; const d = h.replace(/^www\./, ''); const off = settings.adblockOff.filter((x) => !(h === x || h.endsWith('.' + x))); if (off.length === settings.adblockOff.length) off.push(d); setSettings({ adblockOff: off }); w.wc?.reload(); },
   newIp: async () => { if (tor.state !== 'ready') return null; return newIdentity(); }, checkIp: () => checkExit(),
   metrics: () => metrics(), kill: (w, id) => { for (const x of wins) { const t = x.tab(id); if (t) { if (!x.sleep(t)) x.close(id); } } return metrics(); },
-  yt: (w, { name, value }) => w.youtube(name, value),
+  yt: (w, { name, value }) => w.youtube(name, value), player: (w, { name, value }) => w.player(name, value), playerSet: (w, p) => w.playerSet(p),
   login: (w) => { const l = siteLogins(w.current?.url || ''); if (!l.length) return; const fill = (i) => { const wc = w.wc; if (wc && siteLogins(wc.getURL()).includes(i)) wc.send('pw-fill', { user: i.user, pass: i.pass }); }; if (l.length === 1) fill(l[0]); else Menu.buildFromTemplate(l.map((i) => ({ label: `${i.user || '(no name)'}  ${hostOf(i.origin)}`, click: () => fill(i) }))).popup({ window: w.bw }); },
   menu: (w, { x, y }) => Menu.buildFromTemplate([
     { label: 'New tab', accelerator: 'Ctrl+T', click: () => w.open() }, { label: 'New window', accelerator: 'Ctrl+N', click: () => ctx.newWindow().open() }, { label: 'New private window', accelerator: 'Ctrl+Shift+N', click: () => ctx.newWindow({ priv: true }).open() }, { type: 'separator' },

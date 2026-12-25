@@ -106,7 +106,7 @@ function inject(opts) {
   const wired = new WeakSet();
   const tune = () => {
     const m = video();
-    if (!m || (!nodes && boost === 1 && o.eq === 'off')) return;
+    if (!m || (!nodes && boost === 1 && o.eq === 'off' && !o.stable && !o.voice)) return;
     if (!ctx) {
       ctx = new AudioContext(); gain = ctx.createGain();
       const f = (type, frequency) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = frequency; return b; };
@@ -116,9 +116,9 @@ function inject(opts) {
     const go = () => {
       if (ctx.state !== 'running') return;
       if (!wired.has(m)) { wired.add(m); ctx.createMediaElementSource(m).connect(nodes[0]); }
-      (EQ[o.eq] || EQ.off).forEach((g, i) => { nodes[i].gain.value = g; });
+      (EQ[o.eq] || EQ.off).forEach((g, i) => { nodes[i].gain.value = g + (o.voice ? [-4, 6, 1][i] : 0); });
       const night = o.eq === 'night', c = nodes[3];
-      c.threshold.value = night ? -42 : 0; c.ratio.value = night ? 9 : 1; c.knee.value = night ? 24 : 0;
+      c.threshold.value = night ? -42 : o.stable ? -32 : 0; c.ratio.value = night ? 9 : o.stable ? 6 : 1; c.knee.value = night || o.stable ? 24 : 0; c.release.value = 0.3;
       gain.gain.value = boost;
     };
     if (ctx.state === 'running') go(); else ctx.resume().then(go);
@@ -133,6 +133,15 @@ function inject(opts) {
     if (audioOnly && /^[\w-]{11}$/.test(id || '')) p.style.setProperty('--vtx-art', `url(https://i.ytimg.com/vi/${id}/hqdefault.jpg)`);
     m.classList.toggle('vtx-tuned', !!pic);
     if (pic) m.style.setProperty('--vtx-filter', `brightness(${pic.brightness}%) contrast(${pic.contrast}%) saturate(${pic.saturate}%)`);
+  };
+  // Subtitles: the list comes with the video, the switch is the player's own.
+  const subList = () => { try { return (player().getPlayerResponse().captions?.playerCaptionsTracklistRenderer.captionTracks || []).map((t) => ({ code: t.languageCode, kind: t.kind || '', name: t.name?.simpleText || t.name?.runs?.map((r) => r.text).join('') || t.languageCode })); } catch { return []; } };
+  const subNow = () => { try { const p = player(), t = p.getOption('captions', 'track'); return document.querySelector('.ytp-subtitles-button')?.getAttribute('aria-pressed') === 'true' && t?.languageCode ? `${t.languageCode}|${t.kind || ''}` : ''; } catch { return ''; } };
+  const subSet = (v) => {
+    const p = player(), b = document.querySelector('.ytp-subtitles-button'), on = b?.getAttribute('aria-pressed') === 'true'; if (!p || !b) return;
+    if (!v) { if (on) b.click(); return; }
+    if (!on) b.click(); // also loads the subtitles part of the player
+    const [languageCode, kind] = v.split('|'); setTimeout(() => { try { p.setOption('captions', 'track', { languageCode, ...(kind && { kind }) }); } catch {} }, on ? 0 : 400);
   };
   const theater = () => { const f = document.querySelector('ytd-watch-flexy:not([hidden])'); if (o.theater && f && !f.hasAttribute('theater') && !f.dataset.vtx) { f.dataset.vtx = '1'; document.querySelector('.ytp-size-button')?.click(); } };
   const dislikes = (n) => { const t = document.querySelector('dislike-button-view-model button'); if (t && n != null) { t.style.width = 'auto'; let s = t.querySelector('.vtx-d'); if (!s) { s = el('span', 'margin:0 10px 0 4px'); s.className = 'vtx-d'; t.append(s); } s.textContent = Intl.NumberFormat('en', { notation: 'compact' }).format(n); } };
@@ -176,8 +185,9 @@ function inject(opts) {
       if (name === 'ab') { ab = ab.length === 2 ? [] : [...ab, m.currentTime].sort((x, y) => x - y); toast(['Repeat cleared', 'Start set. Press again at the end', 'Repeating this part'][ab.length]); }
       if (name === 'sleep') { if (fadeFrom != null) { m.volume = fadeFrom; fadeFrom = null; } sleepAt = v ? Date.now() + v * 60000 : 0; }
       if (name === 'picture') { pic = v; look(); }
+      if (name === 'subs') { subSet(v); return null; }
       if (name === 'frame') { const c = document.createElement('canvas'); c.width = m.videoWidth; c.height = m.videoHeight; c.getContext('2d').drawImage(m, 0, 0); return c.toDataURL('image/png'); }
-      return { rate: m.playbackRate, boost, loop, audio: audioOnly, ab: ab.length, sleep: sleepAt ? Math.ceil((sleepAt - Date.now()) / 60000) : 0, picture: pic };
+      return { rate: m.playbackRate, boost, loop, audio: audioOnly, ab: ab.length, sleep: sleepAt ? Math.ceil((sleepAt - Date.now()) / 60000) : 0, picture: pic, subs: subList(), sub: subNow() };
     },
   };
   Object.defineProperty(window, KEY, { enumerable: false });

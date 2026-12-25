@@ -116,7 +116,7 @@ function draw() {
   if ($('rel').on !== loading) { $('rel').on = loading; $('rel').innerHTML = icon(loading ? 'stop' : 'reload'); $('load').className = loading ? 'go' : ''; }
   if (!editing) $('addr').value = pretty(S.url);
   $('star').className = S.starred ? 'on' : ''; $('star').hidden = !/^http/.test(S.url); $('star').style.display = $('star').hidden ? 'none' : '';
-  $('yt').style.display = S.youtube ? '' : 'none'; $('key').style.display = S.hasLogin ? '' : 'none';
+  $('yt').style.display = S.youtube || S.media ? '' : 'none'; $('yt').title = $('yt').ariaLabel = S.youtube ? 'YouTube tools' : 'Player tools'; $('key').style.display = S.hasLogin ? '' : 'none';
   $('zoom').style.display = S.zoom === 100 ? 'none' : ''; $('zoom').textContent = S.zoom + '%';
   const n = S.net, sh = $('shield');
   sh.dataset.s = n.state;
@@ -164,7 +164,7 @@ $('tabs').parentElement.ondblclick = (e) => { if (e.target.id === 'tabs') call('
 $('back').onclick = () => call('back'); $('fwd').onclick = () => call('forward'); $('rel').onclick = () => call(S.tabs.find((t) => t.id === S.active)?.loading ? 'stop' : 'reload');
 $('logo').onclick = () => call('home'); $('star').onclick = () => call('star'); $('key').onclick = () => call('login'); $('dl').onclick = () => call('show', 'downloads'); $('zoom').onclick = () => call('zoomReset');
 $('shield').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: 'shield', rect: { x: r.x, y: r.y, width: 372 } }); };
-$('yt').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: 'youtube', rect: { right: r.right, y: r.y, width: 350 } }); };
+$('yt').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: S.youtube ? 'youtube' : 'player', rect: { right: r.right, y: r.y, width: 350 } }); };
 $('menu').onclick = (e) => { const r = rectOf(e.currentTarget); call('menu', { x: r.x - 220, y: r.y }); };
 
 // ---- find in page

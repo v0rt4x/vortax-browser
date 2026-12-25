@@ -3,6 +3,7 @@ const { BrowserWindow, WebContentsView, Menu, MenuItem, clipboard, dialog, shell
 const path = require('node:path');
 const fs = require('node:fs');
 const yt = require('./youtube.js');
+const player = require('./player.js');
 const { hostOf } = require('./blocker.js');
 
 const SIDEBAR = 56, GAP = 8, PANEL = 420, PANEL_MIN = 280, PAGE_MIN = 320;
@@ -209,7 +210,7 @@ class Win {
     wc.on('did-stop-loading', () => { t.loading = false; if (!t.failed) t.title = wc.getTitle() || t.title; upd(); }); // a page that reloads itself does not announce its title twice
     wc.on('did-start-navigation', (d) => {
       if (!d.isMainFrame || d.isSameDocument) return;
-      t.blocked = 0; t.hasLogin = false; t.failed = false;
+      t.blocked = 0; t.hasLogin = false; t.failed = false; t.media = false;
       this.bars = this.bars.filter((b) => { if (b.tab !== t.id || b.sticky) return true; b.done?.(null); return false; });
     });
     const navigated = (url, same) => {
@@ -227,7 +228,7 @@ class Win {
     wc.on('dom-ready', () => { if (yt.isYouTube(wc.getURL())) wc.executeJavaScript(yt.script(ctx.settings.yt)).catch(() => {}); });
     wc.on('did-fail-load', (_e, code, desc, url, main) => { if (main && code !== -3) { t.failed = true; ctx.loadFailed(this, t, code, desc, url); } });
     wc.on('audio-state-changed', (e) => { t.audible = e.audible; upd(); });
-    wc.on('media-started-playing', () => { if (yt.isYouTube(t.url) && t.video) ctx.youtubeVideo(t, t.video); });
+    wc.on('media-started-playing', () => { if (/^https?:/.test(t.url) && !yt.isYouTube(t.url)) { t.media = true; upd(); const p = this.playerPrefs(t.url); if (p) player.apply(wc, p); } if (yt.isYouTube(t.url) && t.video) ctx.youtubeVideo(t, t.video); });
     wc.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit' && !this.gone) this.bar({ tab: t.id, text: 'This page stopped working.', buttons: [['Reload', 1]], done: (v) => v && wc.reload() }); });
     wc.on('unresponsive', () => this.bar({ tab: t.id, key: 'hang', sticky: true, text: 'This page is not responding.', buttons: [['Wait', 0], ['Close it', 1]], done: (v) => v && wc.forcefullyCrashRenderer() }));
     wc.on('responsive', () => this.dropBar('hang', t.id));
@@ -287,7 +288,7 @@ class Win {
     const end = () => { if (!this.intro) return; this.intro = null; this.bw.off('resize', fit); if (this.gone || this.bw.isDestroyed()) return; v.setVisible(false); this.push(); setTimeout(() => { if (this.gone || this.bw.isDestroyed()) return; this.bw.contentView.removeChildView(v); v.webContents.close(); }, 2500); }; // its sound rings out
     v.setBackgroundColor('#00000000'); fit(); this.bw.on('resize', fit); this.bw.contentView.addChildView(v);
     v.webContents.on('page-title-updated', (_e, t) => { if (t === 'done') end(); }); v.webContents.on('render-process-gone', end); setTimeout(end, 7000);
-    v.webContents.loadURL(`vortax://intro/?accent=${s.accent}&sounds=${s.sounds ? 1 : 0}&volume=${s.soundVolume}`);
+    v.webContents.loadURL(`vortax://intro/?accent=${s.accent}&color=${encodeURIComponent(s.accentColor)}&sounds=${s.sounds ? 1 : 0}&volume=${s.soundVolume}`);
   }
 
   // ---- layout -----------------------------------------------------------
@@ -394,7 +395,7 @@ class Win {
       tabs: this.inWs().map((t) => ({ id: t.id, wc: t.view?.webContents.id, title: t.title, url: t.url, favicon: t.favicon, loading: t.loading, audible: t.audible, muted: t.muted, pinned: t.pinned, sleeping: !t.view })),
       active: this.active, split: this.split, activeWc: this.wc?.id, priv: this.priv,
       ws: this.ws, workspaces: ctx.settings.workspaces.map((w) => ({ ...w, count: this.inWs(w.id).length })),
-      url: c?.url || '', back: !!h?.canGoBack(), forward: !!h?.canGoForward(), blocked: c?.blocked || 0, hasLogin: !!c?.hasLogin, youtube: yt.isYouTube(c?.url || ''),
+      url: c?.url || '', back: !!h?.canGoBack(), forward: !!h?.canGoForward(), blocked: c?.blocked || 0, hasLogin: !!c?.hasLogin, youtube: yt.isYouTube(c?.url || ''), media: !!c?.media, accentColor: ctx.settings.accentColor,
       zoom: this.wc ? Math.round(this.wc.getZoomFactor() * 100) : 100,
       starred: !!c && ctx.bookmarks.some((b) => b.url === c.url), bookmarks: ctx.settings.showBookmarks ? ctx.bookmarks.filter((b) => b.folder === 'bar').slice(0, 120) : null, folders: ctx.settings.showBookmarks ? ctx.barFolders() : [],
       panelRects: this.panelRects, panels: ctx.settings.panels, extHidden: ctx.settings.extHidden, badges: this.badges || {},
@@ -426,6 +427,23 @@ class Win {
     const r = await wc.executeJavaScript(`window.__vtx?.cmd(${JSON.stringify(name)},${JSON.stringify(value ?? null)})`, true).catch(() => null);
     if (name === 'frame' && r) this.savePicture(nativeImage.createFromDataURL(r), 'youtube');
     return name === 'frame' ? null : r;
+  }
+  // Players on other sites. Choices are kept per site; a private window forgets them.
+  get playerStore() { return this.priv ? (this.privPlayers ||= {}) : this.ctx.settings.players; }
+  playerPrefs(url) { return this.playerStore[hostOf(url)]; }
+  async player(name, value) {
+    const wc = this.wc, url = this.current?.url || ''; if (!wc || !/^https?:/.test(url) || yt.isYouTube(url)) return null;
+    const prefs = { ...player.OFF, ...this.playerPrefs(url) };
+    if (name === 'state') await player.apply(wc, prefs);
+    const state = await player.command(wc, name, value);
+    return state && { ...state, prefs };
+  }
+  async playerSet(patch) {
+    const url = this.current?.url || '', host = hostOf(url); if (!host || yt.isYouTube(url)) return null;
+    const p = { ...player.OFF, ...this.playerStore[host] }; for (const k of Object.keys(player.OFF)) if (typeof patch[k] === 'boolean') p[k] = patch[k];
+    if (Object.values(p).some(Boolean)) this.playerStore[host] = p; else delete this.playerStore[host];
+    if (!this.priv) this.ctx.saveSettings();
+    await player.apply(this.wc, p); return this.player('state');
   }
   pip() { this.wc?.executeJavaScript(`(()=>{if(document.pictureInPictureElement)return document.exitPictureInPicture().then(()=>1);const v=[...document.querySelectorAll('video')].filter(v=>v.readyState>1).sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight)[0];return v?v.requestPictureInPicture().then(()=>1):0})()`, true).then((ok) => { if (!ok) this.bar({ tab: this.active, key: 'pip', text: 'No video is playing on this page.', buttons: [] }); }).catch(() => {}); }
 
