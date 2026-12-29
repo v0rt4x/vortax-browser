@@ -1,4 +1,4 @@
-import { icon, el, fav, host, mb, letter, applyLook } from '/icons.js';
+import { icon, el, fav, host, mb, letter, applyLook, when } from '/icons.js';
 const { vx } = window, box = document.getElementById('box');
 const call = (c, a) => vx.call(c, a);
 let ytTab = 'play', kind = '', D = null, timer = 0;
@@ -28,7 +28,7 @@ function shield() {
       n.mode === 'proxy' && el('div', { className: 'row' }, el('div', {}, 'Proxy address', el('small', {}, s.proxy ? s.proxy.replace(/\/\/.*@/, '//') : 'Not set, so all traffic is stopped')), el('button', { className: 'btn', onclick: () => call('show', 'settings') }, 'Edit')),
       n.mode !== 'direct' && row('YouTube in fast mode', 'YouTube and Google video servers see your real IP', toggle(s.youtube === 'direct', (v) => set({ youtube: v ? 'direct' : 'hidden' }))),
       row('Block ads and trackers', `${D.total.toLocaleString('en')} blocked so far`, toggle(s.adblock, (v) => { set({ adblock: v }); D.adblock = v && !s.adblockOff.includes(D.host.replace(/^www\./, '')); shield(); call('reload'); })),
-      s.adblock && D.host && !/^(newtab|settings|history|bookmarks|downloads|extensions|passwords|import)$/.test(D.host) && row(`Block ads on ${D.host.replace(/^www\./, '')}`, `${D.blocked} blocked on this page`, toggle(D.adblock, () => { D.adblock = !D.adblock; call('site'); })))));
+      s.adblock && D.host && !/^(newtab|settings|history|bookmarks|downloads|extensions|passwords|import|mods|account)$/.test(D.host) && row(`Block ads on ${D.host.replace(/^www\./, '')}`, `${D.blocked} blocked on this page`, toggle(D.adblock, () => { D.adblock = !D.adblock; call('site'); })))));
 }
 
 const LOOKS = { Natural: { glowPower: 60, glowSize: 160, glowBlur: 80, glowColour: 120 }, Vivid: { glowPower: 85, glowSize: 220, glowBlur: 70, glowColour: 220 }, Cinema: { glowPower: 45, glowSize: 320, glowBlur: 100, glowColour: 140 }, Neon: { glowPower: 80, glowSize: 120, glowBlur: 30, glowColour: 300 } };
@@ -233,6 +233,61 @@ function ask() {
 document.addEventListener('mousedown', (e) => { if (kind === 'ask' && !box.contains(e.target)) call('asked', false); });
 
 // The box never grows past this view, so its content says how tall the view should be.
+async function account() {
+  const a = await call('account'); if (kind !== 'account') return; const page = () => call('show', 'account');
+  const line = (n, t, note, fn, bad) => el('button', { className: 'aline', onclick: fn }, el('span', { html: icon(n, 20) }), el('span', { className: 'two' }, el('span', { className: 't' }, t), el('small', { className: bad ? 'bad' : '' }, note)));
+  if (!a.name) return box.replaceChildren(el('div', { className: 'pad hi' }, el('span', { className: 'face', html: icon('user', 40) }), el('h2', {}, 'Your VORTAX account'), el('p', {}, a.error || 'Keep your passwords, bookmarks and settings safe, and get them back after a reinstall or on a new PC.'), el('button', { className: 'btn main', onclick: () => call('show', 'account') }, 'Sign in or create one')));
+  const wait = a.need || a.locked;
+  box.replaceChildren(el('div', { className: 'pad hi' }, el('button', { className: 'act out', title: 'Sign out', ariaLabel: 'Sign out', html: icon('leave', 19), onclick: page }), el('span', { className: 'face' }, a.name[0].toUpperCase()), el('h2', {}, `Hello ${a.name.split('@')[0]}!`),
+    el('div', { className: 'alines' }, line('sync', 'Sync', a.busy ? 'Saving...' : a.error || when(a.last), () => call('accountSync'), a.error), line('key', 'Passwords', wait ? 'Waiting for your master password' : 'Open your vault', () => (a.need ? page() : call('pwOpen')), wait), line('gear', 'Manage account', 'What is saved, your PCs, password', page))));
+}
+
+// The quick vault behind the toolbar button.
+const TYPES = { all: 'Everything', login: 'Passwords', card: 'Cards', identity: 'Personal details', note: 'Notes' };
+let vaultType = 'all', vaultSort = 'used';
+async function vault() {
+  const v = await call('vault'); if (kind !== 'vault') return;
+  if (v.foreign) return box.replaceChildren(el('div', { className: 'pad' }, el('h2', {}, 'Passwords'), el('p', {}, 'These passwords belong to another Windows account.')));
+  if (v.locked) return locked((s) => call('vaultOpen', s), vault);
+  const names = (i) => i.title || (i.type === 'login' ? host(i.origin) : i.type === 'card' ? 'Card' : 'Untitled'), out = el('div', { className: 'list' }), said = el('span', { className: 'said', ariaLive: 'polite' });
+  const say = (t) => { said.textContent = t; clearTimeout(say.t); say.t = setTimeout(() => { said.textContent = ''; }, 2500); };
+  const copy = async (i, field, t) => { await call('vaultCopy', { id: i.id, field }); say(`${t} copied`); };
+  const page = (go) => call('pwOpen', go), act = (n, label, fn) => el('button', { className: 'act', title: label, ariaLabel: label, html: icon(n, 17), onclick: fn });
+  const item = (i, here) => {
+    const more = el('div', { className: 'more', hidden: true }, [i.type === 'login' && ['Copy name or email', () => copy(i, 'user', 'Name')], i.type === 'login' && ['Copy password', () => copy(i, 'pass', 'Password')], i.code && ['Copy 6-digit code', () => copy(i, 'code', 'Code')], i.type === 'card' && ['Copy card number', () => copy(i, 'number', 'Card number')], ['Edit', () => page({ id: i.id })], i.type === 'login' && ['Password history', () => page({ id: i.id, view: 'past' })], ['Move to trash', async () => { await call('vaultDrop', i.id); await vault(); }, 'bad']].filter(Boolean).map(([t, fn, c = '']) => el('button', { className: c, onclick: () => { more.hidden = true; fn(); } }, t)));
+    return el('div', { className: 'it' }, el('div', { className: 'top' }, el('button', { className: 'main', title: here ? 'Fill it in on this page' : '', onclick: () => (here ? call('vaultFill', i.id) : page({ id: i.id })) }, i.type === 'login' ? fav({ url: i.origin, title: i.title }) : el('span', { className: 'ic', html: icon({ card: 'card', identity: 'user', note: 'note' }[i.type], 20) }), el('span', { className: 'two' }, el('span', { className: 't' }, names(i)), el('small', {}, i.hint || ''))),
+      i.type === 'login' && act('open', 'Open the website', () => call('vaultSite', i.id)), act('dots', `More for ${names(i)}`, () => { const was = more.hidden; for (const m of box.querySelectorAll('.more')) m.hidden = true; more.hidden = !was; if (was) more.scrollIntoView({ block: 'nearest' }); })), more);
+  };
+  const find = el('input', { type: 'search', placeholder: 'Search all items', ariaLabel: 'Search all items', oninput: () => draw() });
+  const draw = () => {
+    const q = find.value.trim().toLowerCase(), all = v.items.filter((i) => (vaultType === 'all' || i.type === vaultType) && (!q || `${names(i)} ${i.hint} ${i.origin || ''}`.toLowerCase().includes(q)));
+    all.sort((a, b) => (vaultSort === 'used' ? (b.used || b.at) - (a.used || a.at) : 0) || names(a).localeCompare(names(b)));
+    const here = q ? [] : all.filter((i) => i.here), tips = q ? [] : [!v.master && ['lock', 'Set a master password', { view: 'safety' }], v.bad && ['shield', `${v.bad} ${v.bad === 1 ? 'password needs' : 'passwords need'} a look`, { view: 'health' }]].filter(Boolean);
+    out.replaceChildren(...[tips.length > 0 && el('div', { className: 'tips' }, tips.map(([n, t, go]) => el('button', { onclick: () => page(go) }, el('span', { html: icon(n, 19) }), t))), here.length > 0 && el('h3', {}, 'For this website'), here.map((i) => item(i, true)),
+      all.length > 0 && el('button', { className: 'sort', title: 'Change the order', onclick: () => { vaultSort = vaultSort === 'used' ? 'name' : 'used'; draw(); } }, vaultSort === 'used' ? 'Last used first' : 'By name', el('span', { html: icon('down', 13) })), all.map((i) => item(i)), !all.length && el('p', { className: 'none' }, q ? 'Nothing matches.' : 'Nothing saved here yet.')].flat().filter(Boolean));
+  };
+  draw();
+  box.replaceChildren(el('div', { className: 'safe' }, el('div', { className: 'bar' }, el('h2', {}, 'Vault'), el('select', { ariaLabel: 'What to show', onchange: (e) => { vaultType = e.target.value; draw(); } }, Object.entries(TYPES).map(([k, t]) => el('option', { value: k, selected: k === vaultType }, t))), said), find, out,
+    el('div', { className: 'foot' }, act('gear', 'Safety and backup', () => page({ view: 'safety' })), act('bolt', 'Password generator', () => page({ view: 'make' })), act('plus', 'Add a password', () => page({ type: 'login' })), v.master && act('lock', 'Lock now', () => call('vaultShut')), el('button', { className: 'btn main', onclick: () => page({}) }, 'Full page'))));
+  find.focus();
+}
+function locked(open, then) {
+  const secret = el('input', { type: 'password', placeholder: 'Master password', ariaLabel: 'Master password', autocomplete: 'off' }), said = el('p', { ariaLive: 'polite' }), go = el('button', { className: 'btn main' }, 'Unlock');
+  box.replaceChildren(el('form', { className: 'pad unlock', onsubmit: async (e) => { e.preventDefault(); go.disabled = true; said.textContent = ''; const ok = await open(secret.value).catch(() => false); go.disabled = false; if (ok) then?.(); else { said.textContent = 'That is not the master password or the recovery code.'; secret.select(); } } }, el('h2', {}, 'Your passwords are locked'), el('div', { className: 'try' }, secret, go), said));
+  secret.focus({ preventScroll: true });
+}
+
+// Saved sign-ins, cards and details for the field in front. The page cannot see any of it.
+function passwords() {
+  const { kind: k, items, locked: shut, fresh } = D.pw;
+  if (shut) {
+    locked((s) => call('pwUnlock', s));
+    if (fresh) box.append(strong(fresh)); return;
+  }
+  box.replaceChildren(el('div', { className: 'sug pws' }, items.map((x) => el('button', { onclick: () => call('pwPick', { id: x.id }) }, x.type === 'login' ? fav({ url: x.url, title: x.title }) : el('span', { className: 'ic', html: icon(x.type === 'card' ? 'card' : 'user', 18) }), el('span', { className: 'two' }, el('span', { className: 't' }, x.title), el('small', {}, k === 'code' ? 'Fill the 6-digit code' : x.sub)))), fresh && strong(fresh), el('button', { className: 'low', onclick: () => call('pwOpen') }, 'Open Passwords')));
+}
+const strong = (pass) => el('button', { className: 'fresh', onclick: () => call('pwFresh', pass) }, el('span', { className: 'ic', html: icon('key', 18) }), el('span', { className: 'two' }, el('span', { className: 't' }, 'Use a strong password'), el('small', { className: 'mono' }, pass)));
+
 // Measured without the scrollbar, which would make pictures narrower and lower and so keep itself.
 const fit = () => { if (!kind || kind === 'ask') return; box.style.overflow = 'hidden'; const h = box.scrollHeight; box.style.overflow = ''; call('overlaySize', h + 3); };
 new ResizeObserver(fit).observe(box); new MutationObserver(fit).observe(box, { childList: true, subtree: true });
@@ -254,10 +309,14 @@ vx.on(async (name, d) => {
     if (kind === 'split') split();
     if (kind === 'menu') menu();
     if (kind === 'record') record();
+    if (kind === 'pw') passwords();
+    if (kind === 'account') { box.replaceChildren(); account(); }
+    if (kind === 'vault') { box.replaceChildren(); vault(); }
     if (!same) { box.classList.remove('in'); void box.offsetWidth; box.classList.add('in'); }
     fit();
   }
   if (name === 'sel') box.querySelectorAll('.sug button').forEach((b, i) => { b.classList.toggle('on', i === d); });
   if (name === 'net' && kind === 'shield') { D.net = d; shield(); }
+  if (name === 'account' && kind === 'account') account();
   if (name === 'hide') { kind = ''; clearInterval(timer); }
 });

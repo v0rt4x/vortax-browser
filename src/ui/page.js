@@ -1,72 +1,26 @@
-import { icon, APPS, el, fav, host, letter, logo, applyLook } from '/icons.js';
-import { play, styles, keyboards } from '/sound.js';
+import { icon, el, fav, host, letter, applyLook } from '/icons.js';
+import { settings, modsPage, drawUpdate } from '/settings.js';
+import { passwordsPage } from '/passwords.js';
+import { accountPage } from '/account.js';
 import { newtab, SCENES } from '/home.js';
 const { vx } = window, app = document.getElementById('app'), page = location.hostname;
 const call = (c, a) => vx.call(c, a);
 const toast = (t) => { const n = document.getElementById('toast'); n.textContent = t; n.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => n.classList.remove('on'), 3200); };
 const look = (s) => { applyLook(s); document.body.classList.toggle('still', !s.motion); };
 const ib = (i, label, fn) => el('button', { className: 'ib', title: label, ariaLabel: label, html: icon(i, 16), onclick: fn });
-const NAV = [['settings', 'gear', 'Settings'], ['history', 'clock', 'History'], ['bookmarks', 'star', 'Bookmarks'], ['downloads', 'down', 'Downloads'], ['extensions', 'puzzle', 'Extensions'], ['passwords', 'key', 'Passwords'], ['import', 'inbox', 'Import']];
-const frame = (title, ...kids) => { document.title = title; const main = el('main', {}, el('h1', {}, title), ...kids); app.replaceChildren(el('div', { className: 'wrap' }, el('nav', { className: 'nav' }, NAV.map(([p, i, t]) => el('button', { className: p === page ? 'on' : '', html: icon(i), onclick: () => { location.href = `vortax://${p}/`; } }, t))), main)); return main; };
+const accounts = page !== 'newtab' && (await call('account')).offered; // no tab for something that is not there
+const NAV = [['settings', 'gear', 'Settings'], ['mods', 'cube', 'Mods'], ['history', 'clock', 'History'], ['bookmarks', 'star', 'Bookmarks'], ['downloads', 'down', 'Downloads'], ['extensions', 'puzzle', 'Extensions'], ['passwords', 'key', 'Passwords'], ['account', 'user', 'Account'], ['import', 'inbox', 'Import']];
+const frame = (title, ...kids) => { document.title = title; const main = el('main', {}, el('h1', {}, title), ...kids); app.replaceChildren(el('nav', { className: 'nav', ariaLabel: 'VORTAX pages' }, NAV.filter(([p]) => p !== 'account' || accounts).map(([p, i, t]) => el('button', { className: p === page ? 'on' : '', html: icon(i, 16), onclick: () => { location.href = `vortax://${p}/`; } }, t))), el('div', { className: 'wrap' }, main)); return main; };
 const row = (t, note, c) => el('label', { className: 'row' }, el('div', {}, t, note ? el('small', {}, note) : null), c);
 const go = (url) => (e) => call('open', { url, newTab: e.ctrlKey || e.button === 1 });
 const search = (ph, fn) => { let t; return el('input', { type: 'search', placeholder: ph, ariaLabel: ph, oninput: (e) => { clearTimeout(t); t = setTimeout(() => fn(e.target.value), 120); } }); };
 
+const kit = { call, toast, look, row, frame, search, importPw: () => importPw() };
 const views = {
   newtab: () => newtab({ call, toast, look, sky }),
 
-  async settings() {
-    const d = await call('settings'), s = d.settings; look(s);
-    const set = (p, again) => { Object.assign(s, p); look(s); call('set', p).then(() => again && setTimeout(views.settings, 60)); };
-    const sw = (k, t, n, again) => row(t, n, el('input', { type: 'checkbox', role: 'switch', className: 'switch', checked: s[k], onchange: (e) => set({ [k]: e.target.checked }, again) }));
-    const pick = (k, t, n, opts, num) => row(t, n, el('select', { onchange: (e) => set({ [k]: num ? +e.target.value : e.target.value }, k === 'mode') }, opts.map(([v, l]) => el('option', { value: v, selected: v === s[k] }, l))));
-    const proxy = el('input', { type: 'text', value: s.proxy, placeholder: 'socks5://127.0.0.1:1080', ariaLabel: 'Proxy address', style: 'width:270px' });
-    const COL = { vortex: ['#8b7bff', '#5fd6ea', 'Vortex'], ember: ['#ff8a4c', '#ffd166', 'Ember'], toxic: ['#7fe05a', '#e4f76b', 'Toxic'], ice: ['#58b7ff', '#b8f1ff', 'Ice'], rose: ['#ff6f9f', '#ffb3a7', 'Rose'], mono: ['#dcdce4', '#8e8e9c', 'Mono'] };
-    const clear = { history: true, cookies: true, cache: true };
-    const old = scrollY;
-    frame('Settings',
-      d.restart && el('div', { className: 'result' }, el('b', {}, 'Restart VORTAX to finish a change. '), el('button', { className: 'btn main', onclick: () => call('restart') }, 'Restart now')),
-      el('h2', { style: 'margin-top:0' }, 'Hide my IP'),
-      pick('mode', 'Connection', { tor: 'All traffic goes through the VORTAX hidden network. If it drops, everything stops instead of leaking.', proxy: 'All traffic goes through the proxy or VPN address below.', direct: 'Fastest. Sites see your real IP address.' }[s.mode], [['tor', 'Hidden'], ['proxy', 'My own proxy'], ['direct', 'Fast, not hidden']]),
-      s.mode === 'proxy' && el('div', { className: 'row' }, el('div', {}, 'Proxy address', el('small', {}, 'http, https, socks4 or socks5. Example: socks5://host:1080')), proxy, el('button', { className: 'btn main', onclick: async () => { if (proxy.value && !await call('validProxy', proxy.value)) return toast('Write it like socks5://host:1080'); set({ proxy: proxy.value.trim() }); toast('Proxy saved'); } }, 'Save')),
-      s.mode === 'tor' && pick('bridges', 'Get past blocking', 'Use this only if the hidden network cannot connect where you are.', [['none', 'Automatic'], ['obfs4', 'Disguised route 1'], ['snowflake', 'Disguised route 2']]),
-      s.mode !== 'direct' && pick('youtube', 'YouTube', 'Fast mode shows your real IP to YouTube and Google video servers only.', [['ask', 'Ask me'], ['direct', 'Fast'], ['hidden', 'Hidden']]),
-      sw('hideTimezone', 'Match time zone and language to my IP', `Pages currently see ${d.net.zone || 'your real time zone'}.`),
-      s.mode === 'direct' && sw('directCalls', 'Allow direct voice and video calls', 'Turn this on if calls do not connect. Sites can then see more of your network address.'),
-      sw('httpsFirst', 'Always use encrypted connections', 'Warns before opening a site that has no encryption.'),
-      sw('forgetOnExit', 'Forget everything when I close VORTAX', 'Erases history, cookies and tabs. You will be signed out each time.'),
-      el('h2', {}, 'Ad blocker'),
-      sw('adblock', 'Block ads and trackers', 'Also hides the blocker from sites that look for one.'),
-      sw('cookieBanners', 'Remove cookie banners and pop-over nags'), sw('popups', 'Block pop-up windows'), sw('stripTracking', 'Remove tracking codes from links'),
-      el('div', { className: 'row' }, el('div', {}, 'Filter lists', el('small', {}, d.filters ? `Updated ${new Date(d.filters).toLocaleString()}` : 'Using the lists that came with VORTAX. They update by themselves every day.')), el('button', { className: 'btn', onclick: async (e) => { e.target.disabled = true; e.target.textContent = 'Updating...'; const r = await call('updateFilters'); toast(r.error ? `Could not update: ${r.error}` : 'Filter lists are up to date'); views.settings(); } }, 'Update now')),
-      s.adblockOff.length > 0 && el('div', { className: 'row' }, el('div', {}, 'Ads allowed on'), el('div', { className: 'chips' }, s.adblockOff.map((h) => el('button', { className: 'on', title: 'Block ads here again', onclick: () => set({ adblockOff: s.adblockOff.filter((x) => x !== h) }, true) }, `${h}  ×`)))),
-      el('h2', {}, 'Look'),
-      el('div', { className: 'row' }, el('div', {}, 'Colour'), el('div', { className: 'sw' },
-        Object.entries(COL).map(([k, [p, q, t]]) => el('button', { className: s.accent === k ? 'on' : '', style: `--p:${p};--q:${q}`, title: t, ariaLabel: t, onclick: () => set({ accent: k }, true) })),
-        el('label', { className: s.accent === 'custom' ? 'on' : '', title: 'Custom colour', style: `--p:${/^#[0-9a-fA-F]{6}$/.test(s.accentColor || '') ? s.accentColor : '#8b7bff'};--q:#ffffff;position:relative;overflow:hidden` }, el('input', { type: 'color', value: /^#[0-9a-fA-F]{6}$/.test(s.accentColor || '') ? s.accentColor : '#8b7bff', style: 'position:absolute;inset:-6px;width:200%;height:200%;opacity:0;cursor:pointer', oninput: (e) => set({ accent: 'custom', accentColor: e.target.value }) })))),
-      el('div', { className: 'row' }, el('div', {}, 'Hex code'), el('input', { type: 'text', spellcheck: false, maxLength: 7, placeholder: '#8b7bff', value: s.accent === 'custom' ? (s.accentColor || '') : '', style: 'width:120px;background:var(--lift);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:8px 11px', oninput: (e) => { const v = e.target.value.trim(); if (/^#[0-9a-fA-F]{6}$/.test(v)) set({ accent: 'custom', accentColor: v }); } })),
-      pick('wallpaper', 'New tab background', 'Clock, weather, news and sites: press Customise on a new tab.', Object.entries(SCENES)),
-      s.wallpaper === 'custom' && el('div', { className: 'row' }, el('div', {}, 'Picture'), el('button', { className: 'btn', onclick: async () => { if (await call('wallpaper')) toast('Background changed'); } }, 'Choose a picture')),
-      sw('forceDark', 'Dark mode on every website', 'Needs a restart.', true), sw('motion', 'Animations'), sw('intro', 'Opening animation', 'Plays when VORTAX starts. Click to skip it.'), sw('showBookmarks', 'Show the bookmarks bar'), sw('gestures', 'Mouse gestures', 'Hold the right button and drag: left goes back, right goes forward, down opens a tab, up reloads.'),
-      el('h2', {}, 'Sounds'),
-      sw('sounds', 'Interface sounds', 'Opening, closing and switching tabs, finished downloads and more.', true),
-      s.sounds && el('div', { className: 'row' }, el('div', {}, 'Style', el('small', {}, 'Click one to hear it')), el('div', { className: 'chips' }, Object.entries(styles).map(([k, t]) => el('button', { className: s.soundPack === k ? 'on' : '', onclick: () => { set({ soundPack: k }, true); ['open', 'select', 'close', 'done'].forEach((n, i) => setTimeout(() => play(n, s), i * 480)); } }, t)))),
-      s.sounds && el('div', { className: 'row' }, el('div', {}, 'Keyboard', el('small', {}, 'Click one to hear it')), el('div', { className: 'chips' }, Object.entries(keyboards).map(([k, t]) => el('button', { className: s.keyStyle === k ? 'on' : '', onclick: () => { set({ keyStyle: k }, true); ['key', 'key', 'key', 'space', 'key', 'key', 'back', 'key', 'enter'].forEach((n, i) => setTimeout(() => play(n, s), i * 125 + Math.random() * 30)); } }, t)))),
-      s.sounds && row('Volume', null, el('input', { type: 'range', min: 5, max: 100, step: 5, value: s.soundVolume, style: 'width:220px', onchange: (e) => { set({ soundVolume: +e.target.value }); play('open', s); } })),
-      s.sounds && pick('keySounds', 'Typing sounds', null, [['all', 'Everywhere I type'], ['bar', 'Address bar only'], ['off', 'Off']]),
-      el('h2', {}, 'Side panels'), el('div', { className: 'chips' }, d.panels.map((p) => el('button', { className: s.panels.includes(p) ? 'on' : '', onclick: () => set({ panels: s.panels.includes(p) ? s.panels.filter((x) => x !== p) : [...s.panels, p] }, true) }, logo(p, 16), APPS[p]?.[0] || p))),
-      el('h2', {}, 'Search and start'),
-      pick('engine', 'Search engine', null, d.engines.map((e) => [e.id, e.name])), pick('startup', 'When VORTAX opens', null, [['restore', 'Bring back my tabs'], ['new', 'Open a new tab']]), sw('askDownload', 'Ask where to save each download'),
-      pick('sleepMinutes', 'Put unused tabs to sleep', 'Keeps VORTAX fast. A sleeping tab opens again when you click it.', [[0, 'Never'], [10, 'After 10 minutes'], [30, 'After 30 minutes'], [120, 'After 2 hours']], true),
-      el('div', { className: 'row' }, el('div', {}, 'Default browser', el('small', {}, 'Windows opens its own settings, where you choose VORTAX.')), el('button', { className: 'btn', onclick: () => call('defaultBrowser') }, 'Open Windows settings')),
-      el('h2', {}, 'Clear browsing data'),
-      el('div', { className: 'chips' }, [['history', 'History'], ['cookies', 'Cookies and sign-ins'], ['cache', 'Cached files'], ['downloads', 'Download list']].map(([k, t]) => el('button', { className: clear[k] ? 'on' : '', onclick: (e) => { clear[k] = !clear[k]; e.target.className = clear[k] ? 'on' : ''; } }, t)), el('button', { className: 'btn bad', onclick: async (e) => { if (!e.target.sure) { e.target.sure = true; e.target.textContent = 'Click again to erase'; return; } await call('clear', clear); toast('Cleared'); e.target.sure = false; e.target.textContent = 'Clear now'; } }, 'Clear now')),
-      d.permissions.length > 0 && el('h2', {}, 'Site permissions'), d.permissions.map((p) => el('div', { className: 'row' }, el('div', {}, p.origin, el('small', {}, `${p.name}: ${p.allow ? 'allowed' : 'blocked'}`)), el('button', { className: 'btn', onclick: () => call('forgetPermission', p).then(views.settings) }, 'Forget'))),
-      el('div', { id: 'upd' }),
-      el('p', { style: 'margin-top:40px' }, `VORTAX ${d.version}. Open-source notices are in the licenses folder where VORTAX is installed.`));
-    drawUpdate();
-    scrollTo(0, old);
-  },
+  settings: () => settings(kit),
+  mods: () => modsPage(kit),
 
   async history() {
     let q = '', off = 0, last = '';
@@ -110,12 +64,8 @@ const views = {
       all.length ? all.map((x) => el('div', { className: `item${x.pinned ? ' pinned' : ''}` }, el('img', { src: `crx://extension-icon/${x.id}/32/2`, width: 26, height: 26, alt: '', onerror: (e) => e.target.replaceWith(letter(x.name, x.name)) }), el('div', { className: 'm', style: 'cursor:default' }, el('span', {}, `${x.name} ${x.version}`), el('small', {}, x.description || '')), el('span', { className: 'a', style: 'opacity:1' }, x.button && ib('pin', x.pinned ? 'Unpin from toolbar' : 'Pin to toolbar', async (e) => { await call('extPin', x.id); views.extensions(); }), x.options && ib('gear', 'Options', () => call('open', { url: x.options, newTab: true })), ib('trash', 'Remove', async () => { await call('extensionRemove', x.id); views.extensions(); })))) : el('p', { className: 'empty' }, 'No extensions yet.'));
   },
 
-  async passwords() {
-    const d = await call('passwords'); const list = el('div', {});
-    const draw = (q = '') => list.replaceChildren(...d.items.filter((i) => (i.origin + i.user).toLowerCase().includes(q.toLowerCase())).sort((a, b) => host(a.origin).localeCompare(host(b.origin))).map((i) => { const it = el('div', { className: 'item' }, fav({ url: i.origin }), el('div', { className: 'm', style: 'cursor:default' }, el('span', {}, host(i.origin)), el('small', {}, i.user || 'No name')), el('span', { className: 'a' }, ib('copy', 'Copy password', async () => { await call('passwordCopy', i); toast('Copied. The clipboard clears in 30 seconds.'); }), ib('trash', 'Delete', async (e) => { const b = e.currentTarget; if (!b.sure) { b.sure = true; b.style.color = 'var(--bad)'; toast('Click again to delete'); return; } await call('passwordRemove', i); d.items.splice(d.items.indexOf(i), 1); it.remove(); }))); return it; }));
-    frame('Passwords', el('p', {}, 'Saved on this computer only, encrypted with your Windows account.'), d.locked && el('div', { className: 'result' }, 'These passwords were saved by another Windows account and cannot be opened here.'),
-      el('div', { className: 'chips' }, el('button', { className: 'btn', style: 'color:var(--text)', onclick: importPw }, 'Import from a file')), d.items.length > 0 && search('Search passwords', draw), list, !d.items.length && el('p', { className: 'empty' }, 'VORTAX offers to save a password when you sign in to a site.')); draw();
-  },
+  passwords: () => passwordsPage(kit),
+  account: () => accountPage(kit),
 
   async import() {
     const found = await call('importSources');
@@ -160,7 +110,7 @@ function sky(motion) {
   const c = el('canvas', { id: 'sky', ariaHidden: 'true' }); document.body.prepend(c);
   const g = c.getContext('2d'); let w, h, t = 0, last = 0, born = 0;
   const still = !motion || matchMedia('(prefers-reduced-motion:reduce)').matches; let warp = still ? 0 : 1; // opens with a burst, then settles
-  const css = getComputedStyle(document.documentElement), col = [css.getPropertyValue('--a').trim(), css.getPropertyValue('--b').trim()];
+  const col = ['--a', '--b'].map((v) => { c.style.color = `var(${v})`; return getComputedStyle(c).color; });
   const pts = Array.from({ length: 420 }, (_, i) => ({ arm: i % 3, r: Math.pow(Math.random(), 0.7), j: (Math.random() - 0.5) * 0.75, s: 0.6 + Math.random() * 1.7, c: Math.random() < 0.7 ? 0 : 1 }));
   const size = () => { const d = Math.min(devicePixelRatio, 1.5); w = innerWidth; h = innerHeight; c.width = w * d; c.height = h * d; g.setTransform(d, 0, 0, d, 0, 0); draw(); };
   const draw = () => {
@@ -173,12 +123,6 @@ function sky(motion) {
   if (!still) requestAnimationFrame(loop);
 }
 
-async function drawUpdate(u) {
-  const box = document.getElementById('upd'); if (!box) return;
-  u = u === undefined ? await call('update') : u; if (!u) return;
-  const text = { none: 'VORTAX checks by itself every few hours.', checking: 'Checking...', latest: 'You have the newest version.', loading: `Downloading version ${u.version}, ${u.percent}%`, ready: `Version ${u.version} is ready to install.`, error: `Could not check: ${u.text}` }[u.state];
-  box.replaceChildren(el('h2', {}, 'Updates'), el('div', { className: 'row' }, el('div', {}, 'New versions', el('small', {}, text)), el('button', { className: `btn${u.state === 'ready' ? ' main' : ''}`, disabled: /checking|loading/.test(u.state), onclick: () => call('update', u.state === 'ready' ? 'restart' : 'check') }, u.state === 'ready' ? 'Restart and update' : 'Check now')));
-}
-vx.on((name, d) => { if (name === 'update') drawUpdate(d); if (name === 'settings') look(d); if (name === 'place' && page === 'newtab' && !document.querySelector('dialog[open]')) views.newtab(); if (name === page && page === 'downloads') { clearTimeout(views.t); views.t = setTimeout(views.downloads, 250); } if (name === page && page === 'extensions') views.extensions(); });
+vx.on((name, d) => { if (name === 'update') drawUpdate(kit, d); if (name === 'settings') look(d); if (name === page && page === 'passwords') views.passwords(); if (name === page && page === 'account' && !document.querySelector('dialog[open]')) views.account(); if (name === 'place' && page === 'newtab' && !document.querySelector('dialog[open]')) views.newtab(); if (name === page && page === 'downloads') { clearTimeout(views.t); views.t = setTimeout(views.downloads, 250); } if (name === page && page === 'extensions') views.extensions(); });
 if (page !== 'newtab') call('home').then((h) => look(h.settings));
 (views[page] || views.newtab)();

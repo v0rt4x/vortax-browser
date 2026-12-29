@@ -5,10 +5,10 @@ const { vx } = window;
 let S = null, items = [], sel = 0, editing = false, typed = '';
 const call = (c, a) => vx.call(c, a);
 
-for (const [id, n] of Object.entries({ new: 'plus', back: 'back', fwd: 'forward', rel: 'reload', yt: 'play', key: 'key', star: 'star', dl: 'down', menu: 'menu', puz: 'puzzle', findPrev: 'back', findNext: 'forward', findX: 'stop' })) $(id).innerHTML = icon(n, id === 'new' ? 17 : 18);
+for (const [id, n] of Object.entries({ new: 'plus', back: 'back', fwd: 'forward', rel: 'reload', yt: 'play', key: 'key', safe: 'vault', me: 'user', star: 'star', dl: 'down', menu: 'menu', puz: 'puzzle', findPrev: 'back', findNext: 'forward', findX: 'stop' })) $(id).innerHTML = icon(n, id === 'new' ? 17 : 18);
 document.querySelector('#shield .glyph').innerHTML = icon('shield', 19);
 let extCss = null;
-if (location.search.includes('private')) $('puz').remove();
+if (location.search.includes('private')) { $('puz').remove(); $('me').remove(); }
 else {
   const l = document.createElement('browser-action-list'); l.setAttribute('alignment', 'bottom'); $('ext').append(l);
   extCss = document.createElement('style'); l.shadowRoot.append(extCss);
@@ -36,10 +36,9 @@ function drawTabs() {
       n.onkeydown = (e) => { if (e.key === 'Enter' && e.target === n) call('select', t.id); };
       n.oncontextmenu = () => call('tabMenu', t.id);
       n.querySelector('.x').onclick = () => { call('close', t.id); };
-      n.ondragstart = (e) => { e.dataTransfer.setData('text/vx-tab', String(t.id)); e.dataTransfer.effectAllowed = 'move'; };
-      n.ondragover = (e) => { if (e.dataTransfer.types.includes('text/vx-tab')) { e.preventDefault(); n.classList.add('drop'); } };
-      n.ondragleave = () => n.classList.remove('drop');
-      n.ondrop = (e) => { e.preventDefault(); n.classList.remove('drop'); const id = +e.dataTransfer.getData('text/vx-tab'); if (id && id !== t.id) call('move', { id, before: t.id }); };
+      n.querySelector('.snd').onclick = () => call('mute', t.id);
+      n.ondragstart = (e) => { e.dataTransfer.setData('text/vx-tab', String(t.id)); e.dataTransfer.effectAllowed = 'move'; $('strip').classList.add('moving'); };
+      n.ondragend = () => { $('strip').classList.remove('moving'); mark(); };
       nodes.set(t.id, n);
     }
     const at = [...box.children].filter((c) => !c.classList.contains('out'))[i];
@@ -49,9 +48,16 @@ function drawTabs() {
     const pic = t.loading ? 'spin' : t.favicon + '|' + host(t.url);
     if (n.pic !== pic) { n.pic = pic; n.firstChild.replaceChildren(t.loading ? el('span', { className: 'spinr' }) : fav(t)); }
     if (n.children[1].textContent !== t.title) n.children[1].textContent = t.title;
-    const s = n.children[2]; s.hidden = !(t.audible || t.muted); s.style.display = s.hidden ? 'none' : ''; s.innerHTML = icon(t.muted ? 'mute' : 'sound', 14);
+    const s = n.children[2]; s.hidden = !(t.audible || t.muted); s.style.display = s.hidden ? 'none' : '';
+    if (s.muted !== t.muted) { s.muted = t.muted; s.innerHTML = icon(t.muted ? 'mute' : 'sound', 14); s.title = s.ariaLabel = t.muted ? 'Unmute tab' : 'Mute tab'; } // a redraw between press and release would lose the click
   });
 }
+// A dragged tab lands on the side of the tab the pointer is over, or at the end in the free space.
+function mark(n, after) { for (const x of nodes.values()) { x.classList.toggle('drop', x === n && !after); x.classList.toggle('dropr', x === n && after); } }
+function landing(e) { const n = e.target.closest('.tab') || $('tabs').querySelector('.tab:last-child'), r = n.getBoundingClientRect(); return [n, e.clientX > r.x + r.width / 2]; }
+$('strip').ondragover = (e) => { if (e.dataTransfer.types.includes('text/vx-tab')) { e.preventDefault(); mark(...landing(e)); } };
+$('strip').ondragleave = (e) => { if (!$('strip').contains(e.relatedTarget)) mark(); };
+$('strip').ondrop = (e) => { e.preventDefault(); const id = +e.dataTransfer.getData('text/vx-tab'), [n, after] = landing(e); mark(); if (!id) return; const l = S.tabs.filter((t) => t.id !== id), i = l.findIndex((t) => nodes.get(t.id) === n); if (i >= 0) call('move', { id, before: l[i + (after ? 1 : 0)]?.id }); };
 
 // Resting on a workspace shows its tabs; right after a click it stays out of the way.
 let peekTimer = 0, peeked = 0;
@@ -140,7 +146,7 @@ function draw() {
   if ($('rel').on !== loading) { $('rel').on = loading; $('rel').innerHTML = icon(loading ? 'stop' : 'reload'); $('load').className = loading ? 'go' : ''; }
   if (!editing) $('addr').value = pretty(S.url);
   $('star').className = S.starred ? 'on' : ''; $('star').hidden = !/^http/.test(S.url); $('star').style.display = $('star').hidden ? 'none' : '';
-  $('yt').style.display = S.youtube || S.media ? '' : 'none'; $('yt').title = $('yt').ariaLabel = S.youtube ? 'YouTube tools' : 'Player tools'; $('key').style.display = S.hasLogin ? '' : 'none';
+  $('yt').style.display = S.youtube || S.media ? '' : 'none'; $('yt').title = $('yt').ariaLabel = S.youtube ? 'YouTube tools' : 'Player tools'; $('key').style.display = S.hasLogin ? '' : 'none'; if ($('me')) $('me').style.display = S.accounts ? '' : 'none';
   $('zoom').style.display = S.zoom === 100 ? 'none' : ''; $('zoom').textContent = S.zoom + '%';
   const n = S.net, sh = $('shield');
   sh.dataset.s = n.state;
@@ -186,9 +192,11 @@ function done() { items = []; editing = false; addr.blur(); }
 $('new').onclick = () => { call('new'); };
 $('tabs').parentElement.ondblclick = (e) => { if (e.target.id === 'tabs') call('new'); };
 $('back').onclick = () => call('back'); $('fwd').onclick = () => call('forward'); $('rel').onclick = () => call(S.tabs.find((t) => t.id === S.active)?.loading ? 'stop' : 'reload');
-$('logo').onclick = () => call('home'); $('star').onclick = () => call('star'); $('key').onclick = () => call('login'); $('dl').onclick = () => call('show', 'downloads'); $('zoom').onclick = () => call('zoomReset');
+$('logo').onclick = () => call('home'); $('star').onclick = () => call('star'); $('key').onclick = (e) => { const r = rectOf(e.currentTarget); call('login', { right: r.right, y: r.y, width: 320 }); }; $('dl').onclick = () => call('show', 'downloads'); $('zoom').onclick = () => call('zoomReset');
 $('shield').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: 'shield', rect: { x: r.x, y: r.y, width: 372 } }); };
 $('yt').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: S.youtube ? 'youtube' : 'player', rect: { right: r.right, y: r.y, width: 350 } }); };
+$('safe').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: 'vault', rect: { right: r.right, y: r.y, width: 380 } }); };
+$('me').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: 'account', rect: { right: r.right, y: r.y, width: 340 } }); };
 $('menu').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: 'menu', rect: { right: r.right, y: r.y, width: 384 } }); };
 
 // ---- screen recorder. Capture and encoding live here because this page lasts as long as the window; src/recorder.js writes the file.

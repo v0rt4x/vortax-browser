@@ -1,9 +1,21 @@
-:root{--ink:#0b0a14;--raise:#141225;--lift:#1d1a33;--line:#2a2645;--text:#eceaf6;--soft:#aaa6c6;--dim:#8a86a8;--a:#8b7bff;--b:#5fd6ea;--bad:#ff7a86;--good:#5fe0a8;--warn:#ffc46b;--ease:cubic-bezier(.2,.8,.2,1);color-scheme:dark;accent-color:var(--a)}
-[data-accent=ember]{--a:#ff8a4c;--b:#ffd166;--ink:#120c0a;--raise:#1f1512;--lift:#2c1e19;--line:#432d25}
-[data-accent=toxic]{--a:#7fe05a;--b:#e4f76b;--ink:#090f0a;--raise:#111b13;--lift:#1a281c;--line:#28402b}
-[data-accent=ice]{--a:#58b7ff;--b:#b8f1ff;--ink:#080e15;--raise:#0f1924;--lift:#172534;--line:#24394f}
-[data-accent=rose]{--a:#ff6f9f;--b:#ffb3a7;--ink:#130910;--raise:#20111b;--lift:#2e1927;--line:#48273c}
-[data-accent=mono]{--a:#dcdce4;--b:#8e8e9c;--ink:#0b0b0d;--raise:#151518;--lift:#1f1f24;--line:#303037}
+/* Every theme is three colours: --pa and --pb, and --di, the darkest one. The rest follows from them, for dark and light. */
+:root,[data-accent]{--pa:#8b7bff;--pb:#5fd6ea;--di:#0b0a14}
+[data-accent=ember]{--pa:#ff8a4c;--pb:#ffd166;--di:#120c0a}
+[data-accent=toxic]{--pa:#7fe05a;--pb:#e4f76b;--di:#090f0a}
+[data-accent=ice]{--pa:#58b7ff;--pb:#b8f1ff;--di:#080e15}
+[data-accent=rose]{--pa:#ff6f9f;--pb:#ffb3a7;--di:#130910}
+[data-accent=mono]{--pa:#dcdce4;--pb:#8e8e9c;--di:#0b0b0d}
+[data-accent=neon]{--pa:#ff4df0;--pb:#3df5ff;--di:#0c0616}
+[data-accent=crimson]{--pa:#ff4a5c;--pb:#ff9a6b;--di:#110609}
+[data-accent=gold]{--pa:#e8b84a;--pb:#fff0b8;--di:#0f0c06}
+[data-accent=abyss]{--pa:#2fd3c0;--pb:#4a8bff;--di:#040f18}
+[data-accent=violet]{--pa:#b26bff;--pb:#ff6bd5;--di:#0d0716}
+[data-accent=forest]{--pa:#3ecf8e;--pb:#b6f09c;--di:#06100b}
+[data-accent=sunset]{--pa:#ff7a59;--pb:#c45cff;--di:#130a12}
+[data-accent=candy]{--pa:#ffa3d1;--pb:#a3e4ff;--di:#140d18}
+:root,[data-accent]{--a:light-dark(color-mix(in oklab,var(--pa) 62%,#000),var(--pa));--b:light-dark(color-mix(in oklab,var(--pb) 58%,#000),var(--pb));
+--ink:light-dark(color-mix(in srgb,var(--pa) 5%,#f6f6f9),var(--di));--raise:light-dark(color-mix(in srgb,var(--pa) 2%,#fff),color-mix(in srgb,var(--di) 93%,var(--pa)));--lift:light-dark(color-mix(in srgb,var(--pa) 15%,#f1f1f5),color-mix(in srgb,var(--di) 86%,var(--pa)));--line:light-dark(color-mix(in srgb,var(--pa) 18%,#d5d5de),color-mix(in srgb,var(--di) 76%,var(--pa)))}
+:root{--text:light-dark(#1b1929,#eceaf6);--soft:light-dark(#4a4660,#aaa6c6);--dim:light-dark(#625e7a,#8a86a8);--bad:light-dark(#c02a3a,#ff7a86);--good:light-dark(#147a4c,#5fe0a8);--warn:light-dark(#8a5600,#ffc46b);--ease:cubic-bezier(.2,.8,.2,1);color-scheme:light dark;accent-color:var(--a)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--ink);color:var(--text);font:14px/1.45 Bahnschrift,"Segoe UI Variable Text","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
 button,input,select{font:inherit;color:inherit}

@@ -208,9 +208,10 @@ function readPasswords(text) {
   const col = (...names) => head.findIndex((h) => names.includes(h.trim().toLowerCase()));
   const u = col('url', 'login_uri', 'website'), n = col('username', 'login', 'login_username', 'email'), p = col('password', 'login_password');
   if (u < 0 || n < 0 || p < 0) throw new Error('This file has no url, username and password columns.');
+  const more = [['title', col('name', 'title')], ['note', col('note', 'notes')], ['totp', col('totp', 'otpauth', 'login_totp', 'otp')]].filter(([, i]) => i >= 0);
   const out = [];
   for (const r of rows) {
-    try { const { origin } = new URL(r[u]); if (r[p] && origin !== 'null') out.push({ origin, user: r[n] || '', pass: r[p] }); } catch {}
+    try { const { origin } = new URL(r[u]); if (r[p] && origin !== 'null') out.push({ origin, user: r[n] || '', pass: r[p], ...Object.fromEntries(more.map(([k, i]) => [k, r[i] || ''])) }); } catch {}
   }
   return out;
 }

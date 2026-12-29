@@ -20,7 +20,8 @@ if (location.protocol === 'vortax:') {
   });
 } else if (/^https?:$/.test(location.protocol)) {
   adblock();
-  if (top) { passwords(); }
+  passkeys(); // also in frames: some sites sign in inside one
+  if (top) passwords();
   gestures();
   if (top) leaving();
 }
@@ -90,40 +91,89 @@ function adblock() {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', start, { once: true }); else start();
 }
 
+// Sites may ask for a passkey quietly, to suggest it under the name field. VORTAX has no such list, and Windows
+// would open its passkey window at once instead. So the quiet question waits, and only a real choice of a passkey opens it.
+function passkeys() {
+  contextBridge.executeInMainWorld({ func: () => {
+    const P = window.PublicKeyCredential, C = window.CredentialsContainer?.prototype; if (!P || !C) return;
+    const get = C.get, caps = P.getClientCapabilities;
+    C.get = { get(o) {
+      if (o?.mediation !== 'conditional') return get.call(this, o);
+      return new Promise((_ok, no) => { const s = o.signal; if (s?.aborted) no(s.reason); else s?.addEventListener('abort', () => no(s.reason), { once: true }); });
+    } }.get;
+    P.isConditionalMediationAvailable = { async isConditionalMediationAvailable() { return false; } }.isConditionalMediationAvailable;
+    if (caps) P.getClientCapabilities = { async getClientCapabilities() { return { ...await caps.call(P), conditionalGet: false }; } }.getClientCapabilities;
+  } });
+}
+
 function passwords() {
   const visible = (el) => el.offsetParent !== null || el.getClientRects().length > 0;
+  const hints = (el) => String(el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
+  const NAMES = 'input:not([type]),input[type=text],input[type=email],input[type=tel]';
   const find = () => {
-    const pass = [...document.querySelectorAll('input[type=password]')].filter(visible);
-    if (!pass.length) return null;
-    const p = pass[0];
-    const box = p.form || document;
-    const users = [...box.querySelectorAll('input:not([type]),input[type=text],input[type=email],input[type=tel]')].filter(visible);
+    const all = [...document.querySelectorAll('input[type=password]')].filter(visible);
+    if (!all.length) return null;
+    const p = all[0];
+    const users = [...(p.form || document).querySelectorAll(NAMES)].filter(visible);
     const before = users.filter((u) => u.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING);
-    return { p, u: before.pop() || users[0], all: pass };
+    return { p, u: before.pop() || users[0], all, fresh: freshOf(all) };
   };
-  let told = false;
-  let typedUser = '';
+  // Where a new password goes: marked fields, both of a pair, or the last two of old, new, new again.
+  const freshOf = (all) => { const m = all.filter((x) => hints(x).includes('new-password')); return m.length ? m : all.length === 2 && !hints(all[0]).includes('current-password') ? all : all.length === 3 ? all.slice(1) : []; };
+  let told = false, typedUser = '';
   const check = () => { if (!told && find()) { told = true; ipcRenderer.send('pw-form'); } };
   addEventListener('DOMContentLoaded', () => { check(); setTimeout(check, 1500); });
   addEventListener('focusin', check, true);
   const submit = () => {
-    const f = find();
-    if (f?.p.value && f.all.length === 1) ipcRenderer.send('pw-submit', { user: f.u?.value || typedUser, pass: f.p.value });
+    const f = find(); if (!f) return;
+    const pass = f.all.length === 1 ? f.p.value : f.fresh.length && f.fresh.every((x) => x.value === f.fresh[0].value) ? f.fresh[0].value : '';
+    if (pass) ipcRenderer.send('pw-submit', { user: f.u?.value || typedUser, pass });
   };
   // Sign-ins split over two steps show the name first, the password later.
   addEventListener('change', (e) => { if (e.isTrusted && /^(text|email|tel)$/.test(e.target.type)) typedUser = e.target.value; }, true);
   addEventListener('submit', submit, true);
   addEventListener('keydown', (e) => { if (e.isTrusted && e.key === 'Enter' && e.target.type === 'password') submit(); }, true);
   addEventListener('click', (e) => { if (e.isTrusted && e.target.closest?.('button,input[type=submit],[role=button]')) submit(); }, true);
-  ipcRenderer.on('pw-fill', (_e, { user, pass }) => {
+
+  // Which list fits a field. Only a real click or the Tab key asks for it, never the page.
+  const kindOf = (el) => {
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement) || el.readOnly || el.disabled) return '';
+    const h = hints(el), f = find();
+    if (h.some((x) => x.startsWith('cc-'))) return 'card';
+    if (h.includes('one-time-code')) return 'code';
+    if (f && f.fresh.includes(el)) return 'new';
+    if (f && (el === f.u || f.all.includes(el))) return f.fresh.length && el === f.u ? '' : 'login';
+    if (!el.matches(NAMES)) return '';
+    if (h.includes('username') || /user|login|identifier/i.test(`${el.name} ${el.id}`)) return 'user';
+    if (h.some((x) => FIELDS.has(x))) return 'identity';
+    return el.type === 'email' ? 'user' : '';
+  };
+  const FIELDS = new Set(['name', 'given-name', 'family-name', 'email', 'tel', 'organization', 'street-address', 'address-line1', 'address-level2', 'postal-code', 'country-name']);
+  const offer = (el) => { const kind = kindOf(el); if (kind) { const r = el.getBoundingClientRect(); ipcRenderer.send('pw-focus', { kind, rect: { x: r.x, y: r.y, w: r.width, h: r.height } }); } };
+  const away = () => ipcRenderer.send('pw-blur');
+  let tabbed = 0;
+  addEventListener('keydown', (e) => { if (e.isTrusted) { if (e.key === 'Tab') tabbed = Date.now(); else if (e.key === 'Escape') away(); } }, true);
+  addEventListener('click', (e) => { if (e.isTrusted) offer(e.target); }, true);
+  addEventListener('focusin', (e) => { if (e.isTrusted && Date.now() - tabbed < 250) offer(e.target); }, true);
+  addEventListener('focusout', (e) => { if (e.target.matches?.('input,select')) away(); }, true);
+  addEventListener('input', (e) => { if (e.isTrusted) away(); }, true);
+  let scrolled = 0; addEventListener('scroll', () => { if (Date.now() - scrolled > 200) { scrolled = Date.now(); away(); } }, { capture: true, passive: true });
+
+  const set = (el, v) => {
+    if (!v) return;
+    if (el instanceof HTMLSelectElement) { const o = [...el.options].find((x) => x.value === v || x.text.trim() === v || (/^\d+$/.test(v) && (+x.value === +v || +x.value === +v % 100))); if (!o) return; el.value = o.value; }
+    else Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v);
+    el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  ipcRenderer.on('pw-fill', (_e, d) => {
+    if (d.at !== location.origin) return; // the page changed under way
     const f = find();
-    if (!f) return;
-    const set = (el, v) => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v);
-      el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
-    };
-    if (f.u && user) set(f.u, user);
-    set(f.p, pass);
+    if (d.kind === 'fields') { for (const el of document.querySelectorAll('input[autocomplete],select[autocomplete]')) if (visible(el)) set(el, hints(el).map((h) => d.fields[h]).find(Boolean)); return; }
+    if (d.kind === 'code') { const el = [...document.querySelectorAll('input[autocomplete~="one-time-code"]')].find(visible); if (el) set(el, d.code); return; }
+    if (d.kind === 'new') { for (const el of f?.fresh || []) set(el, d.pass); return; }
+    const u = f ? f.u : [document.activeElement, ...document.querySelectorAll(NAMES)].find((el) => visible(el) && kindOf(el) === 'user');
+    if (u && d.user) { set(u, d.user); typedUser = d.user; }
+    if (f && d.pass) set(f.p, d.pass);
   });
 }
 

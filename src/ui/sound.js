@@ -104,8 +104,22 @@ const LEVEL = { key: 0.34, back: 0.32, space: 0.4, enter: 0.42, select: 0.3, ope
 export const styles = { aurora: 'Aurora', pulse: 'Pulse', wood: 'Wood' };
 export const keyboards = { creamy: 'Creamy', clicky: 'Clicky', glass: 'Glass', soft: 'Quiet' };
 export const names = Object.keys(LEVEL);
+export const EVENTS = { key: 'Typing', space: 'Space bar', enter: 'Enter key', back: 'Backspace', open: 'New tab', close: 'Close a tab', select: 'Switch tab', on: 'Switch turned on', off: 'Switch turned off', done: 'Download finished', shield: 'Hidden connection ready', burn: 'Everything erased', start: 'VORTAX opens, without the animation', intro: 'Opening animation' };
+
+// A sound the person chose for this event. Their key sound also serves the space bar, Enter and Backspace.
+const ownOf = (name, s) => (s.ownSounds?.[name] ? name : name in KEY && s.ownSounds?.key ? 'key' : '');
+export async function own(name, s, as = name) {
+  const r = await fetch(`/sounds/${name}?${s.ownSounds[name].at}`); if (!r.ok) throw new Error('missing');
+  const all = await new OfflineAudioContext(2, 1, RATE).decodeAudioData(await r.arrayBuffer()), chans = Array.from({ length: Math.min(2, all.numberOfChannels) }, (_, i) => all.getChannelData(i));
+  let top = 0; for (const d of chans) for (let i = 0; i < d.length; i++) top = Math.max(top, Math.abs(d[i])); if (!top) throw new Error('silent');
+  let from = all.length; for (const d of chans) { const i = d.findIndex((v) => Math.abs(v) > top * 0.01); if (i >= 0) from = Math.min(from, i); } // silence at the start would feel like a delay
+  const len = Math.min(all.length - from, RATE * (as in KEY ? 0.8 : 6)), out = new AudioBuffer({ length: len, numberOfChannels: chans.length, sampleRate: RATE }), fade = Math.min(len, RATE * 0.06);
+  chans.forEach((d, c) => out.copyToChannel(d.slice(from, from + len).map((v, i) => v * LEVEL[as] / top * Math.min(1, (len - i) / fade)), c));
+  return out;
+}
 
 export async function render(name, s, variant = 0) {
+  const mine = ownOf(name, s); if (mine) try { return await own(mine, s, name); } catch {} // the file is gone: the built-in sound plays
   const make = name in KEY ? (KEYBOARDS[s.keyStyle] || KEYBOARDS.creamy)(KEY[name]) : name === 'intro' ? intro : (STYLES[s.soundPack] || STYLES.aurora)[name];
   const c = new OfflineAudioContext(2, RATE * (name in KEY ? 0.45 : name === 'intro' ? 4.4 : /start|shield|burn/.test(name) ? 2.8 : 1.6), RATE), st = studio(c, seeded(variant * 7 + name.length * 131 + 3));
   st.mix.connect(c.destination); make(st);
@@ -116,15 +130,16 @@ export async function render(name, s, variant = 0) {
 }
 
 let ac, idle, bank = new Map(), bankOf = '';
-const get = (name, s, v) => { const k = name + v; if (!bank.has(k)) bank.set(k, render(name, s, v)); return bank.get(k); };
+const idOf = (s) => `${s.soundPack}/${s.keyStyle}/${JSON.stringify(s.ownSounds || {})}`;
+const get = (name, s, v) => { if (ownOf(name, s)) v = 0; const k = name + v; if (!bank.has(k)) bank.set(k, render(name, s, v)); return bank.get(k); };
 export function prepare(s) { // render ahead, so the first press is instant too
-  const id = `${s.soundPack}/${s.keyStyle}`; if (id !== bankOf) { bankOf = id; bank = new Map(); }
+  const id = idOf(s); if (id !== bankOf) { bankOf = id; bank = new Map(); }
   if (s.sounds) for (const n of names) if (n !== 'intro') for (let v = 0; v < (n in KEY ? 5 : 1); v++) get(n, s, v);
 }
-export const ready = (name, s) => { bankOf ||= `${s.soundPack}/${s.keyStyle}`; return get(name, s, 0); };
+export const ready = (name, s) => { bankOf ||= idOf(s); return get(name, s, 0); };
 export async function play(name, s) {
   if (!s?.sounds || !(s.soundVolume > 0) || !(name in LEVEL)) return;
-  if (`${s.soundPack}/${s.keyStyle}` !== bankOf) prepare(s);
+  if (idOf(s) !== bankOf) prepare(s);
   ac ||= new AudioContext({ latencyHint: 'interactive', sampleRate: RATE }); ac.resume();
   clearTimeout(idle); idle = setTimeout(() => ac.suspend(), 8000); // an idle audio engine costs processor time
   const buf = await get(name, s, name in KEY ? Math.floor(Math.random() * 5) : 0), src = ac.createBufferSource(), g = ac.createGain();

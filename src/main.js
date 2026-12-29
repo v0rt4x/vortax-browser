@@ -1,8 +1,10 @@
 // VORTAX: start-up, networking, privacy and everything the windows share.
-const { app, session, protocol, net, ipcMain, dialog, shell, safeStorage, nativeTheme, nativeImage, clipboard, webContents, desktopCapturer, Menu, MenuItem, BrowserWindow, screen } = require('electron');
+const { app, session, protocol, net, ipcMain, dialog, shell, safeStorage, nativeTheme, nativeImage, clipboard, webContents, desktopCapturer, Menu, MenuItem, BrowserWindow, screen, powerMonitor } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
+const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const { getDomain } = require('tldts-experimental');
 const { ElectronChromeExtensions } = require('electron-chrome-extensions');
@@ -10,13 +12,17 @@ const webStore = require('electron-chrome-web-store');
 const { autoUpdater } = require('electron-updater');
 const { Tor } = require('./tor.js');
 const { Blocker, hostOf } = require('./blocker.js');
-const { JsonFile, History, Vault, DEFAULTS, siteOf } = require('./store.js');
+const { JsonFile, History, DEFAULTS, siteOf } = require('./store.js');
+const pw = require('./vault.js');
+const { Account } = require('./sync.js');
+const ACCOUNTS = (!app.isPackaged && process.env.VORTAX_ACCOUNTS) || ''; // address of server/index.php; empty = accounts are not offered
 const { findSources, readProfile, readPasswords } = require('./importer.js');
 const yt = require('./youtube.js');
 const zones = require('./zone.js');
 const crx = require('./crx.js');
 const homeFeeds = require('./home.js');
 const recorder = require('./recorder.js');
+const mods = require('./mods.js');
 const { readCookies } = require('./cookies.js');
 const { Win, NEWTAB, PANELS } = require('./window.js');
 
@@ -49,7 +55,8 @@ app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', rtcPolicy());
 app.commandLine.appendSwitch('lang', 'en-US');
 if (settings.forceDark) app.commandLine.appendSwitch('blink-settings', 'forceDarkModeEnabled=true');
 const bootDark = settings.forceDark;
-nativeTheme.themeSource = 'dark';
+const applyScheme = () => { nativeTheme.themeSource = { light: 'light', auto: 'system' }[settings.scheme] || 'dark'; };
+applyScheme(); nativeTheme.on('updated', () => { for (const w of wins) w.paint(); });
 app.setAppUserModelId('app.vortax.browser');
 protocol.registerSchemesAsPrivileged([{ scheme: 'vortax', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
@@ -70,7 +77,7 @@ const ctx = {
   app, settings, wins, last: null, extensions: null, history: null,
   blocker: new Blocker({ bundled: path.join(VENDOR, 'engine'), cacheDir: DATA, settings: () => settings }),
   popupsAllowed: new Set(),
-  get bookmarks() { return bookmarksFile.data; },
+  accounts: !!ACCOUNTS, get bookmarks() { return bookmarksFile.data; },
   barFolders: () => [...new Set(bookmarksFile.data.filter((b) => b.bar).map((b) => b.folder.split(' / ')[0]))],
   get session() { return session.defaultSession; },
   privateSession() { const s = session.fromPartition(`private-${++privCount}`); setupSession(s, true); return s; },
@@ -111,8 +118,11 @@ const shortcutBar = (bar) => ctx.last?.bar(bar);
 const ENGINES = {
   duckduckgo: ['DuckDuckGo', 'https://duckduckgo.com/?q='], google: ['Google', 'https://www.google.com/search?q='],
   bing: ['Bing', 'https://www.bing.com/search?q='], startpage: ['Startpage', 'https://www.startpage.com/sp/search?query='],
+  yahoo: ['Yahoo', 'https://search.yahoo.com/search?p='], ecosia: ['Ecosia', 'https://www.ecosia.org/search?q='], qwant: ['Qwant', 'https://www.qwant.com/?q='], yandex: ['Yandex', 'https://yandex.com/search/?text='],
 };
-function searchUrl(q) { return (ENGINES[settings.engine] || ENGINES.duckduckgo)[1] + encodeURIComponent(q); }
+const engineOk = (u) => /^https?:\/\/[^/\s]+\/\S*%s/i.test(u);
+const engine = () => (settings.engine === 'own' && engineOk(settings.engineUrl) ? [hostOf(settings.engineUrl), settings.engineUrl] : ENGINES[settings.engine] || ENGINES.google);
+function searchUrl(q) { const u = engine()[1], t = encodeURIComponent(q); return u.includes('%s') ? u.replace('%s', () => t) : u + t; }
 function resolve(input) {
   const s = String(input || '').trim();
   if (!s) return null;
@@ -286,6 +296,7 @@ const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inl
 async function serveUi(req) {
   const u = new URL(req.url);
   if (u.hostname === 'icons') { const i = ctx.history.icon(decodeURIComponent(u.pathname.slice(1))); return i ? new Response(Buffer.from(i.data), { headers: { 'content-type': i.type, 'cache-control': 'max-age=600', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" } }) : new Response('', { status: 404, headers: { 'cache-control': 'no-store' } }); }
+  if (/^\/sounds\/[a-z]+$/.test(u.pathname)) { try { return new Response(await fs.promises.readFile(path.join(DATA, 'sounds', u.pathname.slice(8))), { headers: { 'cache-control': 'no-store' } }); } catch { return new Response('', { status: 404 }); } }
   if (u.pathname === '/wallpaper') { try { return new Response(await fs.promises.readFile(path.join(DATA, 'wallpaper')), { headers: { 'cache-control': 'no-store' } }); } catch { return new Response('', { status: 404 }); } }
   const name = u.pathname === '/' ? (['shell', 'overlay', 'intro'].includes(u.hostname) ? `${u.hostname}.html` : 'page.html') : path.basename(u.pathname);
   try { return new Response(await fs.promises.readFile(path.join(UI, name)), { headers: { 'content-type': MIME[path.extname(name)] || 'application/octet-stream', 'content-security-policy': CSP } }); }
@@ -376,9 +387,11 @@ function downloadState() { const l = [...live.values()].filter((d) => d.rec.stat
 function setSettings(patch) {
   const before = { ...settings };
   for (const k of Object.keys(patch)) if (k in DEFAULTS && k !== 'permissions') settings[k] = k === 'yt' || k === 'home' ? { ...settings[k], ...patch[k] } : patch[k];
-  settingsFile.save();
+  settingsFile.save(); saveSoon();
   const changed = (...ks) => ks.some((k) => k in patch && before[k] !== settings[k]);
   if (changed('mode', 'proxy', 'youtube', 'country', 'bridges')) applyNetwork({ restart: settings.mode === 'tor' && changed('country', 'bridges') }).catch((e) => console.error('network:', e));
+  if (changed('scheme')) applyScheme();
+  if (changed('tweaks', 'siteCss')) for (const w of wins) for (const t of w.tabs) if (t.view) w.tweak(t);
   if (changed('cookieBanners')) ctx.blocker.load();
   if (changed('hideTimezone')) applyZone();
   if (changed('directCalls')) eachPage(ctx.applyWebRTC);
@@ -464,10 +477,10 @@ async function importCookies(src) {
   return { ok, total: r.total, appBound: r.appBound };
 }
 async function importPasswords(win) {
-  if (vault.locked) return { error: 'The password file belongs to another Windows account.' };
+  if (vault.foreign || vault.locked) return { error: vault.foreign ? 'The password file belongs to another Windows account.' : 'Unlock your passwords first.' };
   const r = await dialog.showOpenDialog(win.bw, { title: 'Choose the exported passwords file', filters: [{ name: 'Passwords (CSV)', extensions: ['csv'] }], properties: ['openFile'] });
   if (r.canceled) return null;
-  let list; try { list = readPasswords(await fs.promises.readFile(r.filePaths[0], 'utf8')); list.forEach((p) => vault.put(p)); vault.flush(); } catch (e) { return { error: e.message }; }
+  let list; try { list = readPasswords(await fs.promises.readFile(r.filePaths[0], 'utf8')); list.forEach((p) => vault.put({ ...p, changed: 0 })); vault.flush(); } catch (e) { return { error: e.message }; }
   const yes = await win.ask({ icon: 'trash', danger: true, title: 'Delete the exported file?', text: `${list.length} passwords imported. Anyone who opens this file can read them all:\n${r.filePaths[0]}\n\nVORTAX has its own encrypted copy. Deleting is permanent.`, yes: 'Delete file', no: 'Keep it' });
   let deleted = false; if (yes) try { await fs.promises.unlink(r.filePaths[0]); deleted = true; } catch {}
   return { count: list.length, deleted };
@@ -508,11 +521,11 @@ function suggest(q) {
   const score = (u, t) => { const h = hostOf(u).replace(/^www\./, ''); return h.startsWith(l) ? 3 : h.includes(l) ? 2 : t.toLowerCase().startsWith(l) ? 1 : 0; };
   const pool = [...bookmarksFile.data.filter((b) => (b.title + b.url).toLowerCase().includes(l)).map((b) => ({ kind: 'star', url: b.url, title: b.title, n: 5 })), ...(ctx.last?.priv ? [] : ctx.history.suggest(s)).map((h) => ({ kind: 'past', url: h.url, title: h.title, n: Math.min(20, h.visits) }))];
   pool.sort((a, b) => score(b.url, b.title) * 30 + b.n - score(a.url, a.title) * 30 - a.n).slice(0, isUrl ? 5 : 6).forEach(push);
-  const search = { kind: 'search', url: searchUrl(s), title: s, engine: (ENGINES[settings.engine] || ENGINES.duckduckgo)[0] };
+  const search = { kind: 'search', url: searchUrl(s), title: s, engine: engine()[0] };
   if (isUrl) push(search); else out.unshift(search);
   return out.slice(0, 8);
 }
-const siteLogins = (url) => { const d = getDomain(url) || hostOf(url); return vault.items.filter((i) => (getDomain(i.origin) || hostOf(i.origin)) === d && (i.origin.startsWith('https:') ? url.startsWith('https:') : true)); };
+const siteLogins = (url) => { const d = getDomain(url) || hostOf(url); return vault.logins.filter((i) => (getDomain(i.origin) || hostOf(i.origin)) === d && (i.origin.startsWith('https:') ? url.startsWith('https:') : true)); };
 
 // What the main menu can do; its looks and words are in ui/overlay.js.
 const acts = {
@@ -524,7 +537,7 @@ const acts = {
 const ui = {
   ready: (w) => { w.push(); if (!w.intro && w.current?.url === NEWTAB) w.address(); },
   height: (w, h) => { if (Number.isFinite(h)) { w.top = Math.max(40, Math.min(260, Math.round(h))); w.layout(); } },
-  select: (w, id) => w.select(id), close: (w, id) => w.close(id), new: (w) => { w.open(); }, move: (w, { id, before }) => w.move(id, before), tabMenu: (w, id) => w.tabMenu(id),
+  select: (w, id) => w.select(id), close: (w, id) => w.close(id), new: (w) => { w.open(); }, move: (w, { id, before }) => w.move(id, before), mute: (w, id) => w.mute(id), tabMenu: (w, id) => w.tabMenu(id),
   back: (w) => w.back(), forward: (w) => w.forward(), reload: (w) => w.reload(), stop: (w) => w.wc?.stop(), home: (w) => w.go(NEWTAB),
   go: (w, { text, newTab }) => { w.hideOverlay(); w.go(text, { newTab }); },
   pick: (w, x) => { w.hideOverlay(); if (x.kind === 'tab') w.select(x.id); else w.go(x.url, { newTab: x.newTab }); },
@@ -562,7 +575,16 @@ const ui = {
   newIp: async () => { if (tor.state !== 'ready') return null; return newIdentity(); }, checkIp: () => checkExit(),
   metrics: () => metrics(), kill: (w, id) => { for (const x of wins) { const t = x.tab(id); if (t) { if (!x.sleep(t)) x.close(id); } } return metrics(); },
   yt: (w, { name, value }) => w.youtube(name, value), player: (w, { name, value }) => w.player(name, value), playerSet: (w, p) => w.playerSet(p),
-  login: (w) => { const l = siteLogins(w.current?.url || ''); if (!l.length) return; const fill = (i) => { const wc = w.wc; if (wc && siteLogins(wc.getURL()).includes(i)) wc.send('pw-fill', { user: i.user, pass: i.pass }); }; if (l.length === 1) fill(l[0]); else Menu.buildFromTemplate(l.map((i) => ({ label: `${i.user || '(no name)'}  ${hostOf(i.origin)}`, click: () => fill(i) }))).popup({ window: w.bw }); },
+  login: (w, rect) => { const l = siteLogins(w.current?.url || ''); if (l.length === 1) { fillForm(w, l[0], 'login'); return; } const d = pwList(w, 'login'); if (d) { w.showOverlay('pw', rect, d); w.overlay.webContents.focus(); } },
+  pwPick: (w, { id }) => { const kind = w.pwKind, i = vault.find(id); if (i) fillForm(w, i, kind); },
+  pwFresh: (w, pass) => { const wc = w.wc, o = wc && originNow(wc); w.hideOverlay(); if (!o || typeof pass !== 'string') return; useVault(); if (!vault.locked && !vault.foreign && !w.priv) vault.remember(pass, hostOf(o)); wc.send('pw-fill', { at: o, kind: 'new', pass }); wc.focus(); },
+  pwUnlock: async (w, secret) => { if (!await unlockVault(secret)) return false; const go = w.afterUnlock; w.afterUnlock = null; if (go) { w.hideOverlay(); go(); return true; } const d = pwList(w, w.pwKind || 'login'); if (d) w.showOverlay('pw', { ...w.overlayRect }, d); else w.hideOverlay(); return true; },
+  pwOpen: (w, go) => { w.hideOverlay(); w.vaultGo = go && typeof go === 'object' ? { view: go.view, id: go.id, type: go.type } : null; w.show('passwords'); pageEvent('passwords'); },
+  vault: (w) => { useVault(); const site = new Set(siteLogins(w.current?.url || '')); return { foreign: vault.foreign, locked: vault.locked, master: !!vault.wraps, items: vault.items.map((i) => ({ ...vaultRow(i), here: site.has(i) })), bad: [...vault.health().values()].filter((h) => h.weak || h.reused || h.old).length }; },
+  account: () => accountInfo(), accountSync: () => { account?.sync(); },
+  vaultOpen: async (_w, secret) => unlockVault(secret), vaultCopy: (w, x) => pages.passwordCopy(w, x), vaultDrop: (_w, id) => vault.remove(id), vaultShut: (w) => { w.hideOverlay(); lockVault(); },
+  vaultSite: (w, id) => { const i = vault.find(id); w.hideOverlay(); if (i?.type === 'login') w.open(i.origin); },
+  vaultFill: (w, id) => { const i = vault.find(id); if (i) fillForm(w, i, i.type === 'login' ? 'login' : i.type); },
   act: (w, id) => { if (!Object.hasOwn(acts, id)) return; w.hideOverlay(); w.wc?.focus(); acts[id](w); },
   zoom: (w, d) => { w.zoom(Math.sign(d)); return Math.round((w.wc?.getZoomFactor() || 1) * 100); },
 };
@@ -589,11 +611,95 @@ ipcMain.handle('ui', (e, cmd, arg) => {
   return ui[cmd](w, arg);
 });
 
+// ---- passwords --------------------------------------------------------------
+let vaultUsed = 0;
+const useVault = () => { vaultUsed = Date.now(); };
+function lockVault() { if (vault?.lock()) { vaultKey = null; pageEvent('passwords'); for (const w of wins) if (w.overlayKind === 'pw') w.hideOverlay(); } }
+async function unlockVault(secret) { if (typeof secret !== 'string' || !await vault.unlock(secret).catch(() => false)) return false; useVault(); pageEvent('passwords'); saveSoon(); return true; }
+function askUnlock(w, then) { w.afterUnlock = then; const [width] = w.bw.getContentSize(); w.showOverlay('pw', { right: width - 16, y: w.top + 8, width: 340 }, { pw: { locked: true, items: [] }, settings: publicSettings() }); w.overlay.webContents.focus(); }
+const copySecret = (t) => { clipboard.writeText(t); setTimeout(() => { if (clipboard.readText() === t) clipboard.clear(); }, 30000); };
+const vaultRow = (i) => ({ id: i.id, type: i.type, title: i.title, origin: i.origin, user: i.user, fav: i.fav, at: i.at, code: !!i.totp, hint: i.type === 'card' ? `${i.holder}  •••• ${i.number.slice(-4)}` : i.type === 'identity' ? i.email || i.phone : i.user || '', used: i.used || 0 });
+const takeGo = (w) => { const g = w.vaultGo; w.vaultGo = null; return g; }; // where the panel sent the Passwords page
+const used = (i) => { i.used = Date.now(); vault.flush(); useVault(); };
+const sameItem = (i) => JSON.stringify([i.type, i.title, i.origin, i.user, i.pass, i.number, i.first, i.last, i.email, i.note]);
+const originNow = (wc) => { try { const u = new URL(wc.getURL()); return /^https?:$/.test(u.protocol) ? u.origin : ''; } catch { return ''; } };
+// What can go into this kind of field on the page in front. Null when there is nothing to offer.
+function pwList(w, kind) {
+  const o = w.wc && originNow(w.wc); if (!o || vault.foreign) return null; w.pwKind = kind; w.afterUnlock = null;
+  const base = { settings: publicSettings() }; if (vault.locked) return kind === 'identity' ? null : { ...base, pw: { kind, locked: true, items: [], fresh: kind === 'new' ? pw.generate() : '' } };
+  const safe = o.startsWith('https:') || isLocal(hostOf(o));
+  const l = kind === 'card' || kind === 'identity' ? (safe ? vault.items.filter((i) => i.type === kind) : []) : siteLogins(o).filter((i) => kind !== 'code' || i.totp);
+  const items = l.sort((a, b) => b.fav - a.fav).slice(0, 30).map((i) => ({ id: i.id, title: i.type === 'login' ? i.user || '(no name)' : i.title || i.holder || 'Card', sub: i.type === 'card' ? `•••• ${i.number.slice(-4)}` : i.type === 'identity' ? i.email : i.title || hostOf(i.origin), url: i.origin || '', type: i.type }));
+  return items.length || kind === 'new' ? { ...base, pw: { kind, items, fresh: kind === 'new' ? pw.generate() : '' } } : null;
+}
+function fillForm(w, i, kind) {
+  const wc = w.wc, at = wc && originNow(wc); w.hideOverlay(); if (!at) return;
+  if (i.type === 'login' ? !siteLogins(at).includes(i) : !(at.startsWith('https:') || isLocal(hostOf(at)))) return; // checked again: the page may have changed since the list was drawn
+  used(i); if (i.type === 'login') w.current.filled = i.pass;
+  wc.send('pw-fill', i.type === 'login' ? { at, kind, user: i.user, ...(kind === 'code' ? { code: pw.totp(i.totp)?.code } : kind === 'user' ? {} : { pass: i.pass }) } : { at, kind: 'fields', fields: pw.FORM[i.type](i) }); wc.focus();
+}
+
+// ---- the account ------------------------------------------------------------
+let account = null, vaultThere = null, vaultKey = null; // the passwords in the account, and the key to them when it is not this PC's key
+let soon = null;
+function saveSoon() { if (account?.state && !account.busy) { clearTimeout(soon); soon = setTimeout(() => { soon = null; account.sync(); }, 20000); } }
+const HERE_ONLY = ['mode', 'proxy', 'country', 'bridges', 'youtube', 'permissions', 'welcomed', 'dlAsked', 'downloadDir', 'ownSounds', 'panelWidths', 'extHidden', 'ramLimit', 'netLimit', 'directCalls']; // belongs to one PC, or could show an IP that was hidden there
+const tried = new Set();
+const openVault = (r) => { if (!r?.wraps) return r?.items || []; for (const k of [vault.key, vaultKey]) if (k) try { return JSON.parse(pw.open(k, r.box)); } catch {} return null; };
+const accountParts = {
+  settings: {
+    read: () => new Map(Object.keys(DEFAULTS).filter((k) => !HERE_ONLY.includes(k) && !(k === 'wallpaper' && settings[k] === 'custom')).map((k) => [k, settings[k]])),
+    apply: (all, here) => setSettings(Object.fromEntries([...all].filter(([k, v]) => k in DEFAULTS && !HERE_ONLY.includes(k) && typeof v === typeof DEFAULTS[k] && JSON.stringify(v) !== JSON.stringify(here.get(k))))),
+  },
+  bookmarks: {
+    read: () => new Map(bookmarksFile.data.map((b) => [b.folder + '\n' + b.url, b])),
+    apply: (all) => { bookmarksFile.data = [...all.values()].filter((b) => typeof b?.url === 'string' && typeof b.folder === 'string'); bookmarksFile.flush(); pushAll(); pageEvent('bookmarks'); },
+  },
+  vault: {
+    read: () => new Map(vault.items.map((i) => [i.id, i])),
+    plain: ({ used, at, ...i }) => i,
+    wait: (r) => {
+      vaultThere = r; account.need = ''; if (vault.foreign || vault.locked) return true;
+      if (r?.wraps && !openVault(r)) { account.need = 'vault'; return true; }
+      if ((r?.since || 0) > vault.since) { if (!r.wraps) vault.unprotect(r.since); else { let k = vault.key; try { pw.open(k, r.box); } catch { k = Buffer.from(vaultKey); } vault.adopt(r.wraps, k, r.since); useVault(); } pageEvent('passwords'); }
+      return false;
+    },
+    unpack: (r) => openVault(r) || [],
+    pack: (all) => { const items = [...all]; return vault.wraps ? { since: vault.since, wraps: vault.wraps, box: pw.seal(vault.key, JSON.stringify(items)) } : { since: vault.since, items }; },
+    same: (v, r) => (r && v.since === r.since && JSON.stringify(v.wraps) === JSON.stringify(r.wraps) && JSON.stringify(openVault(v)) === JSON.stringify(openVault(r)) ? r : v),
+    apply: (all, here) => {
+      const seen = new Set(); for (const [k, i] of all) { const s = sameItem(i); if (seen.has(s)) all.delete(k); else seen.add(s); } // saved on two PCs before they met
+      for (const [k, i] of here) if (!all.has(k) && !seen.has(sameItem(i))) vault.trash.unshift({ ...i, gone: Date.now() });
+      vault.items = [...all.values()].map((i) => ({ ...i, used: Math.max(i.used || 0, here.get(i.id)?.used || 0) })); vault.flush(); pageEvent('passwords');
+    },
+  },
+  history: {
+    keep: true, read: () => new Map(ctx.history.recent(2000).map((h) => [h.url, h])), plain: (h) => [h.title, h.last],
+    apply: (all, here) => ctx.history.import([...all.values()].filter((h) => /^https?:/.test(h?.url) && Number.isFinite(h.last) && (here.get(h.url)?.last || 0) < h.last)),
+  },
+  extensions: {
+    keep: true, read: () => new Map(extensionList().filter((x) => /^[a-p]{32}$/.test(x.id)).map((x) => [x.id, x.name])), plain: () => 1,
+    apply: async (all, here) => { for (const id of all.keys()) if (/^[a-p]{32}$/.test(id) && !here.has(id) && !tried.has(id)) { tried.add(id); await webStore.installExtension(id, { session: session.defaultSession, extensionsPath: EXT }).catch((e) => console.error('extension from the account:', id, e.message)); } pageEvent('extensions'); pushAll(); },
+  },
+};
+function setupAccount() {
+  account = new Account({
+    file: path.join(DATA, 'account.bin'), safe: safeStorage, parts: accountParts, pc: os.hostname(),
+    send: async (body) => { const r = await session.defaultSession.fetch(ACCOUNTS, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'omit', signal: AbortSignal.timeout(60000) }); return r.json(); },
+    changed: () => { pageEvent('account'); for (const w of wins) if (w.overlayKind === 'account') w.overlay.webContents.send('ui-event', 'account'); },
+  });
+  vault.saved = saveSoon; const save = bookmarksFile.save; bookmarksFile.save = function () { save.call(this); saveSoon(); };
+  setTimeout(() => account.sync(), 12000); setInterval(() => account.sync(), 15 * 60e3);
+}
+const accountInfo = () => ({ ...(account ? account.info() : {}), offered: !!ACCOUNTS, locked: vault.locked });
+const strongEnough = (p) => { if (typeof p !== 'string' || p.length < 10 || pw.strength(p) < 2) throw new Error('Use a longer password: at least 10 characters, and not a common word.'); };
+const accountDo = (fn) => async (w, a) => { try { return await fn(a || {}, w) || {}; } catch (e) { return { error: e.message }; } };
+
 // ---- messages from VORTAX's own pages ---------------------------------------
 function publicSettings() { const { permissions, ...s } = settings; return s; }
 function pageEvent(name, data) { for (const w of wins) for (const t of w.tabs) if (t.view && /^vortax:/.test(t.url)) t.view.webContents.send('page-event', name, data); }
 // An address the user typed for a shortcut; words that would become a search do not count.
-const siteUrl = (s) => { const u = resolve(s); return u && /^https?:/.test(u) && (/^https?:/i.test(String(s).trim()) || !u.startsWith(searchUrl(''))) ? u : null; };
+const siteUrl = (s) => { const u = resolve(s); return u && /^https?:/.test(u) && (/^https?:/i.test(String(s).trim()) || u !== searchUrl(String(s).trim())) ? u : null; };
 const isDial = (url) => bookmarksFile.data.find((b) => b.folder === 'dial' && b.url === url);
 // Weather and news are kept for 15 minutes, so opening tabs does not ask again each time.
 const feeds = new Map();
@@ -614,10 +720,27 @@ async function homeLive() {
   return { place, weather, news, country };
 }
 const pages = {
-  settings: () => ({ settings: publicSettings(), engines: Object.entries(ENGINES).map(([id, [name]]) => ({ id, name })), panels: Object.keys(PANELS), version: app.getVersion(), chrome: process.versions.chrome, filters: ctx.blocker.updated, net: netState(), restart: bootDark !== settings.forceDark, permissions: Object.entries(settings.permissions).flatMap(([o, p]) => Object.entries(p).map(([k, v]) => ({ origin: o, name: k, allow: v }))) }),
+  settings: () => ({ settings: publicSettings(), engines: Object.entries(ENGINES).map(([id, [name]]) => ({ id, name })), tweaks: Object.entries(mods.TWEAKS).map(([id, [name, note]]) => ({ id, name, note })), panels: Object.keys(PANELS), version: app.getVersion(), chrome: process.versions.chrome, filters: ctx.blocker.updated, net: netState(), restart: bootDark !== settings.forceDark, permissions: Object.entries(settings.permissions).flatMap(([o, p]) => Object.entries(p).map(([k, v]) => ({ origin: o, name: k, allow: v }))) }),
   set: (_w, patch) => { setSettings(patch); },
   update: (_w, act) => { if (act === 'check') ctx.checkUpdate?.(); if (act === 'restart' && updateState.state === 'ready') restartToUpdate(); return canUpdate() ? updateState : null; },
-  validProxy: (_w, t) => !!parseProxy(t),
+  validProxy: (_w, t) => !!parseProxy(t), validEngine: (_w, t) => engineOk(t),
+  // The person's own sound for one event. The page tries to play it and takes it back if it cannot.
+  ownSound: async (w, { name, clear }) => {
+    if (!/^[a-z]+$/.test(name)) return null;
+    const dir = path.join(DATA, 'sounds'), own = { ...settings.ownSounds };
+    if (clear) { delete own[name]; await fs.promises.rm(path.join(dir, name), { force: true }); setSettings({ ownSounds: own }); return own; }
+    const r = await dialog.showOpenDialog(w.bw, { title: 'Choose a sound', filters: [{ name: 'Sounds', extensions: ['mp3', 'wav', 'ogg', 'oga', 'opus', 'm4a', 'aac', 'flac', 'webm'] }], properties: ['openFile'] }); if (r.canceled) return null;
+    const file = r.filePaths[0]; if ((await fs.promises.stat(file)).size > 10e6) return { error: 'That file is too big. Choose one under 10 MB.' };
+    await fs.promises.mkdir(dir, { recursive: true }); await fs.promises.copyFile(file, path.join(dir, name));
+    own[name] = { file: path.basename(file).slice(0, 80), at: Date.now() }; setSettings({ ownSounds: own }); return own;
+  },
+  modSave: async (w, m) => { const mod = mods.cleanMod(m); if (!mod) return null; const r = await dialog.showSaveDialog(w.bw, { defaultPath: path.join(app.getPath('downloads'), `${mod.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'mod'}.vortaxmod`), filters: [{ name: 'VORTAX mod', extensions: ['vortaxmod'] }] }); if (r.canceled) return null; await fs.promises.writeFile(r.filePath, JSON.stringify(mod, null, 2)); return true; },
+  modOpen: async (w) => { const r = await dialog.showOpenDialog(w.bw, { filters: [{ name: 'VORTAX mod', extensions: ['vortaxmod', 'json'] }], properties: ['openFile'] }); if (r.canceled) return null; try { if ((await fs.promises.stat(r.filePaths[0])).size > 1e5) throw 0; return mods.cleanMod(JSON.parse(await fs.promises.readFile(r.filePaths[0], 'utf8'))) || { error: 'That file is not a VORTAX mod.' }; } catch { return { error: 'That file is not a VORTAX mod.' }; } },
+  resetSettings: async (w) => {
+    if (!await w.ask({ icon: 'reload', title: 'Put all settings back?', text: 'Look, sounds, tabs, videos, privacy switches and new tab page go back to how they were on the first day. Your connection choice, bookmarks, history, passwords, workspaces and saved mods stay.', yes: 'Reset settings' })) return false;
+    const keep = ['mode', 'proxy', 'youtube', 'country', 'bridges', 'permissions', 'zooms', 'workspaces', 'welcomed', 'mods', 'downloadDir', 'extHidden', 'players', 'pwNever', 'vaultLock'];
+    setSettings(structuredClone(Object.fromEntries(Object.entries(DEFAULTS).filter(([k]) => !keep.includes(k))))); return true;
+  },
   forgetPermission: (_w, { origin, name }) => { delete settings.permissions[origin]?.[name]; settingsFile.save(); },
   updateFilters: async () => { try { await refreshFilters(true); return { at: ctx.blocker.updated }; } catch (e) { return { error: e.message }; } },
   wallpaper: async (w) => { const r = await dialog.showOpenDialog(w.bw, { filters: [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'] }], properties: ['openFile'] }); if (r.canceled) return false; await fs.promises.copyFile(r.filePaths[0], path.join(DATA, 'wallpaper')); setSettings({ wallpaper: 'custom' }); return true; },
@@ -628,7 +751,7 @@ const pages = {
     const dials = bookmarksFile.data.filter((b) => b.folder === 'dial');
     const seen = new Set([...dials.map((d) => hostOf(d.url)), ...settings.home.hidden.flatMap((h) => [h, `www.${h}`])]);
     const top = w.priv ? [] : ctx.history.top().filter((h) => { const x = hostOf(h.url); if (!x || seen.has(x)) return false; seen.add(x); return true; }).slice(0, 8).map((h) => ({ url: new URL(h.url).origin + '/', title: hostOf(h.url).replace(/^www\./, '') }));
-    return { dials, top, blocked: statsFile.data.blocked, net: netState(), priv: w.priv, welcomed: settings.welcomed, settings: publicSettings(), pcZone: Intl.DateTimeFormat().resolvedOptions().timeZone, editions: Object.keys(homeFeeds.EDITIONS), marks: w.priv ? [] : bookmarksFile.data.filter((b) => b.folder !== 'dial').map(({ url, title }) => ({ url, title })) };
+    return { dials, top, blocked: statsFile.data.blocked, net: netState(), priv: w.priv, welcomed: settings.welcomed, settings: publicSettings(), pcZone: Intl.DateTimeFormat().resolvedOptions().timeZone, editions: Object.keys(homeFeeds.EDITIONS), engines: Object.entries({ ...ENGINES, ...(engineOk(settings.engineUrl) && { own: [hostOf(settings.engineUrl)] }) }).map(([id, [name]]) => [id, name]), marks: w.priv ? [] : bookmarksFile.data.filter((b) => b.folder !== 'dial').map(({ url, title }) => ({ url, title })) };
   },
   search: (w, q) => { w.go(q); }, open: (w, { url, newTab }) => { w.go(url, { newTab }); },
   addDial: (_w, { url, title }) => { const u = siteUrl(url); if (!u || isDial(u)) return false; bookmarksFile.data.push({ url: u, title: title || hostOf(u), folder: 'dial' }); bookmarksFile.save(); return true; },
@@ -658,9 +781,50 @@ const pages = {
     for (const x of p?.kind === 'chromium' ? crx.listExtensions(p.dir) : []) if (ids.includes(x.id)) try { await loadExtension(crx.copyExtension(x, EXT), x.id); out.ok.push(x.name); } catch (e) { out.bad.push(`${x.name}: ${e.message}`); }
     return out;
   },
-  passwords: () => ({ locked: vault.locked, items: vault.items.map(({ origin, user }) => ({ origin, user })) }),
-  passwordCopy: (_w, { origin, user }) => { const i = vault.items.find((x) => x.origin === origin && x.user === user); if (!i) return; clipboard.writeText(i.pass); setTimeout(() => { if (clipboard.readText() === i.pass) clipboard.clear(); }, 30000); },
-  passwordRemove: (_w, { origin, user }) => vault.remove(origin, user), importPasswords: (w) => importPasswords(w),
+  passwords: (w) => {
+    useVault(); const h = vault.health();
+    return { foreign: vault.foreign, locked: vault.locked, master: !!vault.wraps, made: vault.made, settings: publicSettings(),
+      items: vault.items.map((i) => ({ ...vaultRow(i), ...h.get(i.id) })), trash: vault.trash.map((i) => ({ ...vaultRow(i), gone: i.gone })), go: takeGo(w) };
+  },
+  passwordGet: (_w, id) => { useVault(); return vault.find(id); }, passwordCode: (_w, id) => { const t = vault.find(id)?.totp; return t ? pw.totp(t) : null; },
+  passwordSave: (_w, x) => { useVault(); try { return { id: vault.save(x) }; } catch (e) { return { error: e.message }; } },
+  passwordFav: (_w, id) => { const i = vault.find(id); if (i) { i.fav = !i.fav; vault.flush(); } },
+  passwordCopy: (_w, { id, field }) => { useVault(); const i = vault.find(id), t = field === 'code' ? i?.totp && pw.totp(i.totp)?.code : i?.[field]; if (typeof t === 'string') { copySecret(t); used(i); } },
+  passwordRestore: (_w, id) => vault.restore(id), trashEmpty: async (w) => { if (!await w.ask({ icon: 'trash', danger: true, title: 'Empty the trash?', text: 'These items are deleted for good. This cannot be undone.', yes: 'Empty trash' })) return false; vault.empty(); return true; },
+  passwordRemove: (_w, id) => vault.remove(id),
+  passwordMake: (_w, o) => { const pass = pw.generate(o || {}); return { pass, score: pw.strength(pass) }; }, passwordScore: (_w, { pass, hints }) => pw.strength(String(pass || ''), hints),
+  passwordKeep: (_w, pass) => { copySecret(String(pass)); if (!vault.locked && !vault.foreign) vault.remember(String(pass), ''); },
+  account: () => accountInfo(), accountSync: () => { account.sync(); },
+  accountJoin: accountDo(async ({ name, pass }) => { strongEnough(pass); const code = await account.join(name, pass); account.sync(); return { code }; }),
+  accountLogin: accountDo(async ({ name, pass }) => { await account.login(name, pass); await account.sync(); }),
+  accountRecover: accountDo(async ({ name, code, pass }) => { strongEnough(pass); const next = await account.recover(name, code, pass); account.sync(); return { code: next }; }),
+  accountPassword: accountDo(async ({ old, pass }) => { strongEnough(pass); return { code: await account.password(old, pass) }; }),
+  accountVault: accountDo(async ({ secret }) => { const k = vaultThere?.wraps && await pw.keyOf(String(secret), vaultThere.wraps); if (!k) throw new Error('That is not the master password or the recovery code.'); vaultKey = k; await account.sync(); }),
+  accountWhat: accountDo(async (what) => { account.choose(what); saveSoon(); }), accountPcs: accountDo(async () => account.ask({ do: 'pcs', token: account.state.token })), accountDrop: accountDo(async ({ id }) => account.ask({ do: 'drop', token: account.state.token, id })),
+  accountLeave: accountDo(async () => { await account.sync(); vaultKey = null; await account.leave(); }), accountDelete: accountDo(async ({ pass }) => { await account.remove(pass); vaultKey = null; }),
+  copyText: (_w, t) => copySecret(String(t).slice(0, 2000)),
+  passwordLeaks: () => vault.leaks(fetchText),
+  vaultUnlock: (_w, secret) => unlockVault(secret), vaultLock: () => lockVault(), vaultTouch: () => useVault(),
+  vaultProtect: async (_w, { old, next }) => { if (!await vault.check(old || '')) return { error: 'That is not your current master password.' }; try { const code = await vault.protect(next); useVault(); pageEvent('passwords'); return { code }; } catch (e) { return { error: e.message }; } },
+  vaultUnprotect: async (_w, old) => { if (!await vault.check(old)) return { error: 'That is not your master password.' }; vault.unprotect(); pageEvent('passwords'); return {}; },
+  vaultErase: async (w) => { if (!await w.ask({ icon: 'trash', danger: true, title: 'Erase all saved passwords?', text: 'Without the master password and the recovery code they cannot be opened. This deletes every password, card and note, and cannot be undone.', yes: 'Erase everything' })) return false; vault.erase(); pageEvent('passwords'); return true; },
+  vaultExport: async (w, { kind, secret, master }) => {
+    if (!await vault.check(master || '')) return { error: 'That is not your master password.' };
+    let text; try { text = kind === 'csv' ? pw.toCsv(vault.logins) : await pw.pack(vault.items, secret); } catch (e) { return { error: e.message }; }
+    if (kind === 'csv' && !await w.ask({ icon: 'key', danger: true, title: 'Save passwords without a lock?', text: 'Anyone who opens this file can read every password in it. Delete it as soon as you have used it.', yes: 'Save the file' })) return null;
+    const r = await dialog.showSaveDialog(w.bw, { defaultPath: path.join(app.getPath('documents'), kind === 'csv' ? 'passwords.csv' : 'VORTAX passwords.vortaxvault') }); if (r.canceled) return null;
+    await fs.promises.writeFile(r.filePath, text); return { ok: true };
+  },
+  vaultRestore: async (w, secret) => {
+    if (vault.locked || vault.foreign) return { error: 'Unlock your passwords first.' };
+    const r = await dialog.showOpenDialog(w.bw, { title: 'Choose the backup', filters: [{ name: 'VORTAX backup', extensions: ['vortaxvault'] }], properties: ['openFile'] }); if (r.canceled) return null;
+    try {
+      const had = new Set(vault.items.map(sameItem)); let n = 0;
+      for (const i of await pw.unpack(await fs.promises.readFile(r.filePaths[0], 'utf8'), secret)) { if (had.has(sameItem(i))) continue; n++; vault.items.push({ ...i, id: crypto.randomUUID(), at: Date.now() }); }
+      vault.flush(); return { count: n };
+    } catch (e) { return { error: e.message }; }
+  },
+  importPasswords: (w) => importPasswords(w),
   importFrom: (w, arg) => importFrom(w, typeof arg === 'string' ? { id: arg } : arg), welcomed: () => { settings.welcomed = true; settingsFile.save(); },
 };
 ipcMain.handle('page', (e, cmd, arg) => {
@@ -679,13 +843,26 @@ ipcMain.handle('cosmetics-dom', (e, url, dom) => ctx.blocker.cosmetics(String(ur
 ipcMain.on('typed', (e, k) => { if (settings.sounds && settings.keySounds === 'all' && ['key', 'space', 'enter', 'back'].includes(k)) (e.sender.vxWin || ctx.last)?.send('sound', k); });
 ipcMain.on('gesture', (e, g) => { const w = e.sender.vxWin; if (!w || !settings.gestures || e.sender !== w.wc) return; ({ left: () => w.back(), right: () => w.forward(), down: () => w.open(), up: () => w.reload() })[g]?.(); });
 const fromPage = (e) => (e.sender.vxTab && e.senderFrame === e.sender.mainFrame ? new URL(e.senderFrame.url).origin : null);
-ipcMain.on('pw-form', (e) => { const o = fromPage(e); if (o && siteLogins(o).length) { e.sender.vxTab.hasLogin = true; e.sender.vxWin.push(); } });
+ipcMain.on('pw-form', (e) => { const o = fromPage(e); if (o && (vault.locked || siteLogins(o).length)) { e.sender.vxTab.hasLogin = true; e.sender.vxWin.push(); } });
 ipcMain.on('pw-submit', (e, { user, pass }) => {
-  const origin = fromPage(e), w = e.sender.vxWin;
-  if (!origin || w.priv || vault.locked || typeof user !== 'string' || typeof pass !== 'string' || !pass || pass.length > 500 || vault.has(origin, user, pass)) return;
-  const known = vault.for(origin).some((i) => i.user === user);
-  w.bar({ tab: e.sender.vxTab.id, key: 'pw', sticky: true, text: `${known ? 'Update' : 'Save'} the password${user ? ` for ${user.slice(0, 60)}` : ''} on ${hostOf(origin)}?`, buttons: [[known ? 'Update' : 'Save', 1], ['Not now', 0]], done: (v) => { if (v) try { vault.put({ origin, user, pass }); vault.flush(); } catch (x) { shortcutBar({ text: x.message, buttons: [] }); } } });
+  const origin = fromPage(e), w = e.sender.vxWin, t = e.sender.vxTab;
+  if (!origin || w.priv || vault.foreign || !settings.pwOffer || typeof user !== 'string' || typeof pass !== 'string' || !pass || pass.length > 500 || vault.has(origin, user, pass) || settings.pwNever.includes(hostOf(origin)) || (vault.locked && t.filled === pass)) return;
+  const known = vault.for(origin).some((i) => i.user === user), bar = (text) => shortcutBar({ text, buttons: [] });
+  const save = () => { try { vault.put({ origin, user, pass }); vault.flush(); useVault(); pageEvent('passwords'); } catch (x) { bar(x.message); } };
+  w.bar({ tab: t.id, key: 'pw', sticky: true, text: `${known ? 'Update' : 'Save'} the password${user ? ` for ${user.slice(0, 60)}` : ''} on ${hostOf(origin)}?`, buttons: [[known ? 'Update' : 'Save', 1], ['Not now', 0], ...(known ? [] : [['Never here', 2]])], done: (v) => {
+    if (v === 2) setSettings({ pwNever: [...settings.pwNever, hostOf(origin)] });
+    if (v === 1) { if (vault.locked) askUnlock(w, save); else save(); }
+  } });
 });
+// The person clicked a field that VORTAX can fill. The list is drawn by VORTAX over the page, so the page can neither read nor press it.
+ipcMain.on('pw-focus', (e, { kind, rect }) => {
+  const origin = fromPage(e), w = e.sender.vxWin; if (!origin || !settings.pwPanel || !w || e.sender !== w.wc || !['login', 'user', 'new', 'card', 'identity', 'code'].includes(kind) || !['x', 'y', 'w', 'h'].every((k) => Number.isFinite(rect?.[k]))) return;
+  if (w.overlayKind && w.overlayKind !== 'pw') return;
+  const d = pwList(w, kind); if (!d) { if (w.overlayKind === 'pw') w.hideOverlay(); return; }
+  const v = w.current.view.getBounds(), z = e.sender.getZoomFactor(), y = v.y + (rect.y + rect.h) * z + 4; if (y < v.y || y > v.y + v.height - 40) return;
+  w.showOverlay('pw', { x: v.x + rect.x * z, y, width: Math.max(300, Math.min(400, rect.w * z)) }, d);
+});
+ipcMain.on('pw-blur', (e) => { const w = e.sender.vxWin; if (w && e.sender === w.wc) setTimeout(() => { if (w.overlayKind === 'pw' && !w.gone && !w.overlay.webContents.isFocused()) w.hideOverlay(); }, 160); });
 
 // ---- extensions -------------------------------------------------------------
 const extensionList = () => session.defaultSession.extensions.getAllExtensions().filter((x) => x.manifest?.name).map((x) => {
@@ -767,6 +944,20 @@ async function installFile(win, file) {
   } catch (e) { return { error: e.message }; }
 }
 
+// VORTAX Downloader brings its own button for this browser. When it is on this PC, offer the button once.
+async function offerDownloader(find = downloaderZip) {
+  if (settings.dlAsked) return;
+  const zip = await find(); if (!zip || !ctx.last || session.defaultSession.extensions.getExtension(crx.inspect(zip).id)) return;
+  ctx.last.bar({ key: 'downloader', sticky: true, text: 'VORTAX Downloader is on this PC. Add its button for videos and pictures to VORTAX?', buttons: [['Add', 1], ['No thanks', 0]], done: (v) => { if (v == null) return; settings.dlAsked = true; settingsFile.save(); if (v) installFile(ctx.last, zip).then((x) => x?.error && ctx.last.bar({ text: x.error, buttons: [] })); } });
+}
+async function downloaderZip() {
+  for (const hive of ['HKLM', 'HKCU']) {
+    const out = await new Promise((done) => { execFile('reg.exe', ['query', `${hive}\\Software\\8b6eb005-1248-5ded-8807-57b5a6f4dc61`, '/v', 'InstallLocation', '/reg:64'], { windowsHide: true }, (_e, t) => done(t || '')); });
+    const dir = /REG_SZ\s+(.+?)\s*$/m.exec(out)?.[1], zip = dir && path.join(dir, 'resources', 'extension for VORTAX.zip'); if (zip && fs.existsSync(zip)) return zip;
+  }
+  return null;
+}
+
 // ---- updates ------------------------------------------------------------------
 // The address comes from app-update.yml, written when the installer is built
 // with a `publish` target. Checks and downloads follow the hidden route too.
@@ -808,10 +999,13 @@ app.on('before-quit', () => { if (!quitting) { saveSessionNow(); quitting = 'sav
 app.on('will-quit', (e) => {
   if (quitting === 'done') return;
   e.preventDefault(); quitting = 'done';
+  if (soon) { clearTimeout(soon); soon = null; Promise.race([account.sync(), new Promise((r) => setTimeout(r, 4000))]).then(leaveNow); } else leaveNow(); // changes of the last seconds still go out
+});
+function leaveNow() {
   tor.stop();
   const end = () => { for (const f of [settingsFile, bookmarksFile, sessionFile, statsFile]) try { f.flush(); } catch (x) { console.error(x.message); } try { ctx.history.db.close(); } catch {} app.exit(); };
   (settings.forgetOnExit ? Promise.race([clearData({ history: true, cookies: true, cache: true, downloads: true }), new Promise((r) => setTimeout(r, 5000))]) : session.defaultSession.cookies.flushStore()).then(end, end);
-});
+}
 
 app.whenReady().then(async () => {
   // Fast mode: encrypted DNS, so the provider cannot see or change lookups.
@@ -819,7 +1013,9 @@ app.whenReady().then(async () => {
   app.configureHostResolver({ secureDnsMode: 'automatic', secureDnsServers: ['https://cloudflare-dns.com/dns-query'] });
   Menu.setApplicationMenu(null);
   ctx.history = new History(path.join(DATA, 'history.db'));
-  vault = new Vault(path.join(DATA, 'passwords.bin'), safeStorage);
+  vault = new pw.Vault(path.join(DATA, 'passwords.bin'), safeStorage);
+  for (const e of ['lock-screen', 'suspend']) powerMonitor.on(e, lockVault);
+  setInterval(() => { if (settings.vaultLock > 0 && Date.now() - vaultUsed > settings.vaultLock * 60e3) lockVault(); }, 10000);
   ctx.blocker.load();
   await tor.prepare();
   protocol.handle('vortax', serveUi);
@@ -839,8 +1035,10 @@ app.whenReady().then(async () => {
   if (!wins.size) ctx.newWindow({ intro: true }).open();
   if (argUrl) ctx.last.open(argUrl);
   setupUpdates().catch((e) => console.error('updates:', e));
+  if (app.isPackaged) setTimeout(() => offerDownloader().catch((e) => console.error('downloader:', e.message)), 6000);
+  if (ACCOUNTS) setupAccount();
   setInterval(governor, 20000);
   setInterval(refreshFilters, 6 * 3600e3);
   setInterval(() => { if (settings.mode !== 'direct') checkExit(); }, 10 * 60e3); // keep the clock in step when Tor changes exit
 });
-if (!app.isPackaged) global.vortax = { ctx, tor, settings, wins, autoUpdater, setupUpdates, get updateState() { return updateState; }, setSettings, sources, importFrom, resolve, metrics, get vault() { return vault; }, fetchText, governor };
+if (!app.isPackaged) global.vortax = { ctx, tor, settings, wins, autoUpdater, setupUpdates, get updateState() { return updateState; }, setSettings, sources, importFrom, resolve, metrics, offerDownloader, downloaderZip, get account() { return account; }, get vault() { return vault; }, fetchText, governor };

@@ -3,8 +3,8 @@
 import { play, ready } from '/sound.js';
 import { applyLook } from '/icons.js';
 const q = new URLSearchParams(location.search);
-applyLook({ accent: q.get('accent'), accentColor: q.get('color') });
-const css = getComputedStyle(document.documentElement), A = css.getPropertyValue('--a').trim(), B = css.getPropertyValue('--b').trim(), INK = css.getPropertyValue('--ink').trim();
+applyLook({ accent: q.get('accent'), accentColor: q.get('color'), accentB: q.get('second'), inkColor: q.get('ink') });
+const css = getComputedStyle(document.documentElement), A = css.getPropertyValue('--pa').trim(), B = css.getPropertyValue('--pb').trim(), INK = css.getPropertyValue('--di').trim();
 document.querySelector('h1').append(...[...'VORTAX'].map((l, i) => { const s = document.createElement('span'); s.textContent = l; s.style.setProperty('--i', i); return s; }));
 const c = document.getElementById('c'), g = c.getContext('2d'), HIT = 1.15, GO = 2.35, END = 3;
 let w, h, R; const size = () => { const d = Math.min(devicePixelRatio, 1.5); w = innerWidth; h = innerHeight; R = Math.hypot(w, h) / 2; c.width = w * d; c.height = h * d; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = INK; g.fillRect(0, 0, w, h); };
@@ -44,5 +44,5 @@ function frame(now) {
   }
 }
 addEventListener('pointerdown', finish); addEventListener('keydown', finish);
-const s = { sounds: q.get('sounds') === '1', soundVolume: +q.get('volume'), soundPack: 'aurora', keyStyle: 'creamy' };
+const s = { sounds: q.get('sounds') === '1', soundVolume: +q.get('volume'), soundPack: 'aurora', keyStyle: 'creamy', ownSounds: JSON.parse(q.get('own') || '{}') };
 Promise.race([Promise.all([document.getElementById('logo').decode(), s.sounds ? ready('intro', s) : 0]), new Promise((r) => setTimeout(r, 900))]).catch(() => {}).then(() => { play('intro', s); requestAnimationFrame(frame); });

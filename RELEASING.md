@@ -13,6 +13,7 @@ newest release and updates every installed copy.
 
 ## Each release
 1. Bump `version` in `package.json` (e.g. 1.0.1). The number must go **up** every time.
+   The installer fetches VORTAX Downloader from `DL_URL` in `build/installer.nsh`. Keep that release online, or point it at a newer one.
 2. Build and publish in one step (PowerShell):
 
    ```powershell
@@ -39,3 +40,7 @@ Notes
   (More info → Run anyway). Updates after that are silent.
 - Don't delete old releases that people may still be updating from in a chain; just
   keep publishing newer ones.
+
+## Account server
+
+`server/index.php` is the whole server (PHP 8 with pdo_sqlite, HTTPS only). Upload it as `index.php` of its own site; it makes `vortax-data/` beside the public folder, never inside it. Put its address in `ACCOUNTS` in `src/main.js`. While that is empty, the account button is hidden. Back up `vortax-data/accounts.db`: it holds every account, locked.

@@ -21,7 +21,8 @@ VORTAX is a desktop browser for people who want privacy without the hassle — i
 - **Fast mode** — direct connection for full speed. Sites see your real IP; WebRTC does not add any other address.
 - **Proxy mode** — bring your own SOCKS/HTTP proxy.
 - **Anti-fingerprinting** — spoofs timezone, language, user-agent and client-hints so your real location and setup stay hidden.
-- **WebRTC leak protection**, encrypted password vault (Windows DPAPI / safeStorage), and **no telemetry**.
+- **Password manager**: master password with recovery code, auto-lock, passwords, cards, personal details and notes, strong password generator, 6-digit authenticator codes, password health and leak check, fills under the sign-in field, locked backups.
+- **WebRTC leak protection**, and **no telemetry**.
 
 ### 🛡️ Ad & tracker blocking
 - High-performance blocker powered by the Ghostery/uBO engine with cosmetic filtering.
@@ -50,15 +51,20 @@ One-click import from **Opera GX, Opera, Chrome, Edge, Brave, Vivaldi, Chromium 
 - **Sign-ins too**, from Opera GX, Opera, Firefox and other browsers that do not lock them. Close the other browser first. Recent Chrome and Edge lock sign-ins to themselves, so from those you sign in once to each site.
 
 ### 🎨 Design & experience
-- Sleek dark UI with smooth animations and an **opening intro animation**.
-- **Modern synthesized interface sounds** for typing, tabs and actions.
+- Dark, light or same-as-Windows look, with smooth animations and an **opening intro animation**.
+- **Modern synthesized interface sounds** for typing, tabs and actions, or **upload your own** for each of them.
+- **Mods**: one click changes colours, background and sounds. Save your own look as a mod and share it as a file.
+- **Page tweaks**: slim scrollbars, warm evening light, calm pages and your own CSS per website.
+- **Settings with search**, in clear sections.
 - Built-in **side panel** for your apps (WhatsApp, Telegram, Discord, Instagram, Spotify, ChatGPT, Claude and more) with real logos. Open several at once and drag their edges to resize.
-- **New tab page you control**: clock, weather and news for your IP's location or a place you choose, your own shortcuts, and nine backgrounds including your own picture or colour.
-- **Themes** — preset accent colours plus **your own custom colour by hex code**.
+- **New tab page you control**: clock, weather and news for your IP's location or a place you choose, your own shortcuts, and thirteen backgrounds including your own picture or colour.
+- **14 themes**, plus your own main, second and window colour.
 - **A menu of its own**: the logo opens a tab, your places circle around it, and typing finds any action.
 - **Split view your way**: up to six pages at once, side by side, stacked, in a grid or with one large. Choose which tabs, drag them to swap places and drag the edges to resize.
 - **Workspaces**: rest the mouse on one to see pictures of its tabs, right-click it to close them all.
 - **Screen recorder**: record a tab, a window or the whole screen, with sound and your microphone, at 30 or 60 frames a second. Pause any time; videos go to `Videos\VORTAX`.
+- **Search engine of your choice**: Google, Bing, DuckDuckGo, Startpage, Yahoo, Ecosia, Qwant, Yandex or any address you add.
+- **Links ready before you click** in Fast mode: resting on a link opens the line to that site.
 - Bookmarks bar, downloads manager, per-site zoom.
 
 ### 🔄 Automatic updates
@@ -66,7 +72,7 @@ One-click import from **Opera GX, Opera, Chrome, Edge, Brave, Vivaldi, Chromium 
 
 ## Install
 
-Download the latest **`VORTAX-Setup-x.y.z.exe`** from the [Releases page](https://github.com/v0rt4x/vortax-browser/releases) and run it.
+Download the latest **`VORTAX-Setup-x.y.z.exe`** from the [Releases page](https://github.com/v0rt4x/vortax-browser/releases) and run it. The installer also offers [VORTAX Downloader](https://github.com/v0rt4x/vortax-downloader); untick the box if you do not want it.
 
 > The installer is currently unsigned, so Windows SmartScreen shows a warning on first run — click **More info → Run anyway**. Installing to a drive with free space (e.g. `D:`) is recommended.
 

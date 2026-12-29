@@ -1,4 +1,4 @@
-// Settings and bookmarks (JSON), history (SQLite), passwords (encrypted by Windows).
+// Settings and bookmarks (JSON), history (SQLite).
 const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
@@ -59,6 +59,7 @@ class History {
   top() { return this.q.top.all(); }
   remove(url) { this.q.del.run(url); }
   clear(since = 0) { this.q.since.run(since); this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); }
+  recent(n) { return this.db.prepare("SELECT url,title,visits,last FROM urls WHERE url LIKE 'http%' ORDER BY last DESC LIMIT ?").all(n).map((r) => ({ ...r })); }
   count() { return this.q.count.get().n; }
   icon(host) { return this.q.icon.get(host); }
   setIcon(host, type, data) { this.q.setIcon.run(host, type, data, Date.now()); }
@@ -76,32 +77,6 @@ class History {
   }
 }
 
-class Vault {
-  constructor(file, safeStorage) {
-    this.file = file;
-    this.safe = safeStorage;
-    this.items = [];
-    this.locked = false;
-    if (fs.existsSync(file)) {
-      try { this.items = JSON.parse(safeStorage.decryptString(fs.readFileSync(file))); }
-      catch { this.locked = true; } // another Windows account: never overwrite it
-    }
-  }
-  flush() {
-    if (this.locked) throw new Error('The password file belongs to another Windows account.');
-    if (!this.safe.isEncryptionAvailable()) throw new Error('Windows encryption is not available.');
-    fs.writeFileSync(this.file + '.tmp', this.safe.encryptString(JSON.stringify(this.items)));
-    fs.renameSync(this.file + '.tmp', this.file);
-  }
-  put({ origin, user, pass }) {
-    const old = this.items.find((i) => i.origin === origin && i.user === user);
-    if (old) old.pass = pass; else this.items.push({ origin, user, pass });
-  }
-  has(origin, user, pass) { return this.items.some((i) => i.origin === origin && i.user === user && i.pass === pass); }
-  for(origin) { return this.items.filter((i) => i.origin === origin); }
-  remove(origin, user) { this.items = this.items.filter((i) => !(i.origin === origin && i.user === user)); this.flush(); }
-}
-
 const DEFAULTS = {
   mode: 'tor',            // tor | proxy | direct
   proxy: '',              // e.g. socks5://127.0.0.1:1080
@@ -109,17 +84,20 @@ const DEFAULTS = {
   country: 'de', bridges: 'none',
   hideTimezone: true, directCalls: false, httpsFirst: true, forgetOnExit: false,
   adblock: true, adblockOff: [], popups: true, stripTracking: true, cookieBanners: true,
-  engine: 'duckduckgo', suggest: false, startup: 'restore', askDownload: false, downloadDir: '', zooms: {},
-  accent: 'vortex', accentColor: '', motion: true, intro: true, sounds: true, soundPack: 'aurora', keyStyle: 'creamy', soundVolume: 50, keySounds: 'all', forceDark: false, showBookmarks: true, wallpaper: 'vortex',
+  engine: 'google', engineUrl: '', suggest: false, startup: 'restore', askDownload: false, downloadDir: '', zooms: {},
+  accent: 'vortex', accentColor: '', accentB: '', inkColor: '', scheme: 'dark', motion: true, intro: true, sounds: true, soundPack: 'aurora', keyStyle: 'creamy', soundVolume: 50, keySounds: 'all', ownSounds: {}, forceDark: false, showBookmarks: true, wallpaper: 'vortex',
   ramLimit: 0, netLimit: 0, sleepMinutes: 30, gameMode: false,
-  gestures: true,
+  gestures: true, fastLinks: true,
+  mods: [], tweaks: [], siteCss: [], // saved looks; page tweaks that are on; own CSS per site [{ site, css, on }]
+  pageZoom: 1, fontSize: 16, minFont: 0, fontFamily: '',
   yt: { sponsor: true, shorts: false, dark: true, ambient: true, glowAuto: true, glowPower: 60, glowSize: 160, glowColour: 170, glowBlur: 80, glowSync: 'sync', glowPulse: false, glowShift: 0, dislikes: false, stable: false, voice: false, quality: 'auto', stillWatching: true, autoPip: false, theater: false, focus: false, endCards: false, eq: 'off' },
   panels: ['whatsapp', 'telegram', 'discord', 'instagram', 'claude', 'spotify'],
   workspaces: [{ id: 'main', name: 'Main', icon: 'home' }, { id: 'play', name: 'Gaming', icon: 'game' }, { id: 'work', name: 'Work', icon: 'work' }],
   home: { clock: true, clockFrom: 'place', weather: true, unit: 'c', place: null, dials: true, top: true, hidden: [], news: true, newsTopic: '', newsCountry: '', stats: true, color: '#1d2a4a' }, // new tab page; place null = from the IP
   players: {}, // sound and light choices per site, for players outside YouTube
   panelWidths: {}, extHidden: [],
-  permissions: {}, welcomed: false,
+  permissions: {}, welcomed: false, dlAsked: false,
+  vaultLock: 15, pwOffer: true, pwPanel: true, pwNever: [], // minutes until the vault locks, 0 = when VORTAX closes
 };
 
-module.exports = { JsonFile, History, Vault, DEFAULTS, siteOf, path };
+module.exports = { JsonFile, History, DEFAULTS, siteOf, path };

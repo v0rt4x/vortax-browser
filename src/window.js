@@ -10,6 +10,8 @@ const tiles = require('./split.js');
 const SIDEBAR = 56, GAP = 8, PANEL = 420, PANEL_MIN = 280, PAGE_MIN = 320;
 const PRELOAD = path.join(__dirname, 'dist');
 const NEWTAB = 'vortax://newtab/';
+const { cssFor } = require('./mods.js');
+const dark = (priv) => priv || nativeTheme.shouldUseDarkColors, ink = (priv) => (dark(priv) ? '#0b0a14' : '#f3f1fa'), symbols = (priv) => (dark(priv) ? '#b9b5d3' : '#4a4660');
 const PANELS = {
   whatsapp: 'https://web.whatsapp.com/', telegram: 'https://web.telegram.org/a/', discord: 'https://discord.com/app',
   instagram: 'https://www.instagram.com/', messenger: 'https://www.messenger.com/', x: 'https://x.com/', tiktok: 'https://www.tiktok.com/',
@@ -36,9 +38,9 @@ class Win {
     this.top = 118;
     const b = ctx.windowBounds();
     this.bw = new BrowserWindow({
-      ...b, minWidth: 760, minHeight: 480, show: false, backgroundColor: '#0b0a14', title: 'VORTAX',
+      ...b, minWidth: 760, minHeight: 480, show: false, backgroundColor: ink(priv), title: 'VORTAX',
       icon: path.join(__dirname, 'ui', 'icon.png'),
-      titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#b9b5d3', height: 42 },
+      titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: symbols(priv), height: 42 },
       webPreferences: { preload: path.join(PRELOAD, 'ui.js'), session: this.ses, sandbox: true, contextIsolation: true, autoplayPolicy: 'no-user-gesture-required' },
     });
     if (b.maximized) this.bw.maximize();
@@ -94,7 +96,7 @@ class Win {
   attach(t, adopt) {
     const { ctx } = this;
     const view = t.view = new WebContentsView(adopt ? { webContents: adopt.webContents, webPreferences: adopt.webPreferences } : { webPreferences: this.prefs() });
-    view.setBackgroundColor(/^vortax:/.test(t.url) ? '#0b0a14' : '#ffffff');
+    view.setBackgroundColor(/^vortax:/.test(t.url) ? this.ink : '#ffffff');
     view.setBorderRadius(10);
     view.setVisible(false); if (this.area) view.setBounds(this.area);
     this.bw.contentView.addChildView(view, 0);
@@ -109,12 +111,28 @@ class Win {
   }
 
   prefs() {
-    return { preload: path.join(PRELOAD, 'tab.js'), session: this.ses, sandbox: true, contextIsolation: true, nodeIntegrationInSubFrames: true, plugins: true, spellcheck: true, focusOnNavigation: false }; // a page that loads must not take the keyboard from the address bar
+    const s = this.ctx.settings;
+    return { preload: path.join(PRELOAD, 'tab.js'), session: this.ses, sandbox: true, contextIsolation: true, nodeIntegrationInSubFrames: true, plugins: true, spellcheck: true, focusOnNavigation: false, defaultFontSize: s.fontSize, minimumFontSize: s.minFont, ...(s.fontFamily && { defaultFontFamily: { standard: s.fontFamily, sansSerif: s.fontFamily } }) }; // a page that loads must not take the keyboard from the address bar
   }
+
+  // A pointer resting on a link opens the line to that site, so the click has less to wait for.
+  warm(t, url) {
+    clearTimeout(this.warming); const s = this.ctx.settings; if (!s.fastLinks || s.mode !== 'direct' || !/^https?:/.test(url)) return;
+    const { origin } = new URL(url); if (origin === t.warmed || t.url.startsWith(origin + '/')) return;
+    this.warming = setTimeout(() => { t.warmed = origin; this.ses.preconnect({ url: origin, numSockets: 1 }); }, 65);
+  }
+
+  async tweak(t) {
+    const wc = t.view.webContents, url = t.url, turn = t.tweaking = {}, old = t.cssKey, css = cssFor(url, this.ctx.settings); t.cssKey = null;
+    try { if (old) await wc.removeInsertedCSS(old); if (css && t.tweaking === turn) { const key = await wc.insertCSS(css, { cssOrigin: 'user' }); if (t.url === url) t.cssKey = key; } } catch {} // the page went away
+  }
+
+  get ink() { return ink(this.priv); }
+  paint() { this.bw.setTitleBarOverlay({ color: '#00000000', symbolColor: symbols(this.priv), height: 42 }); this.bw.setBackgroundColor(this.ink); for (const t of this.tabs) if (/^vortax:/.test(t.url)) t.view?.setBackgroundColor(this.ink); }
 
   wake(t) {
     if (t.view) return;
-    const wc = this.attach(t);
+    const wc = this.attach(t); if (t.muted) wc.setAudioMuted(true);
     if (t.nav) { wc.navigationHistory.restore(t.nav).catch(() => {}); t.nav = null; } else wc.loadURL(t.url).catch(() => {});
   }
 
@@ -187,11 +205,13 @@ class Win {
       return o;
     }));
   }
+  mute(id) { const t = this.tab(id); if (!t) return; t.muted = !t.muted; t.view?.webContents.setAudioMuted(t.muted); this.push(); }
   move(id, before) {
     const t = this.tab(id); if (!t) return;
     this.tabs.splice(this.tabs.indexOf(t), 1);
     const i = before == null ? -1 : this.tabs.findIndex((x) => x.id === before);
     if (i < 0) this.tabs.push(t); else this.tabs.splice(i, 0, t);
+    this.tabs.sort((a, b) => b.pinned - a.pinned);
     this.push(); this.ctx.saveSession();
   }
 
@@ -275,10 +295,10 @@ class Win {
     const navigated = (url, same) => {
       const newPage = url !== t.url, was = t.url;
       t.url = url;
-      if (!same) { if (hostOf(url) !== hostOf(was)) t.favicon = ''; t.title = hostOf(url) || url; t.view?.setBackgroundColor(/^vortax:/.test(url) ? '#0b0a14' : '#ffffff'); }
+      if (!same) { if (hostOf(url) !== hostOf(was)) t.favicon = ''; t.title = hostOf(url) || url; t.view?.setBackgroundColor(/^vortax:/.test(url) ? this.ink : '#ffffff'); t.cssKey = null; if (this.ctx.settings.tweaks.length || this.ctx.settings.siteCss.length) this.tweak(t); }
       if (!this.priv && /^https?:/.test(url) && !t.failed && (newPage || !same)) ctx.history.add(url, same ? t.title : '');
       const id = yt.videoId(url);
-      const z = !same && ctx.settings.zooms[hostOf(url)]; if (z) wc.setZoomFactor(z);
+      const z = !same && /^https?:/.test(url) && (ctx.settings.zooms[hostOf(url)] || (ctx.settings.pageZoom !== 1 && ctx.settings.pageZoom)); if (z) wc.setZoomFactor(z);
       if (id && id !== t.video) { t.video = id; ctx.youtubeVideo(t, id); } else if (!id) t.video = null;
       // Google refuses password sign-in in browsers built the way this one is; a sign-in made elsewhere can be brought over.
       this.dropBar('gsignin', t.id);
@@ -301,7 +321,7 @@ class Win {
     wc.on('leave-html-full-screen', () => { this.fsTab = null; this.bw.setFullScreen(false); this.layout(); });
     wc.on('zoom-changed', (_e, dir) => this.zoom(dir === 'in' ? 1 : -1, wc));
     wc.on('found-in-page', (_e, r) => this.send('found', { n: r.matches, i: r.activeMatchOrdinal }));
-    wc.on('update-target-url', (_e, url) => this.send('hover', url));
+    wc.on('update-target-url', (_e, url) => { this.send('hover', url); this.warm(t, url); });
     wc.on('focus', () => { this.hideOverlay(); if (t.id !== this.active && this.onScreen(t.id)) { this.active = this.lastInWs[t.ws] = t.id; t.used = Date.now(); this.layout(); this.push(); if (!this.priv) ctx.extensions?.selectTab(wc); } });
     wc.on('input-event', (_e, i) => { if (i.type === 'mouseDown' || i.type === 'rawKeyDown' || i.type === 'touchStart' || i.type === 'gestureTap') t.gesture = Date.now(); });
     wc.on('context-menu', (_e, p) => this.contextMenu(wc, t, p));
@@ -349,7 +369,7 @@ class Win {
     const end = () => { if (!this.intro) return; this.intro = null; this.bw.off('resize', fit); if (this.gone || this.bw.isDestroyed()) return; v.setVisible(false); this.push(); if (this.current?.url === NEWTAB) this.address(); setTimeout(() => { if (this.gone || this.bw.isDestroyed()) return; this.bw.contentView.removeChildView(v); v.webContents.close(); }, 2500); }; // its sound rings out
     v.setBackgroundColor('#00000000'); fit(); this.bw.on('resize', fit); this.bw.contentView.addChildView(v);
     v.webContents.on('page-title-updated', (_e, t) => { if (t === 'done') end(); }); v.webContents.on('render-process-gone', end); setTimeout(end, 7000);
-    v.webContents.loadURL(`vortax://intro/?accent=${s.accent}&color=${encodeURIComponent(s.accentColor)}&sounds=${s.sounds ? 1 : 0}&volume=${s.soundVolume}`);
+    v.webContents.loadURL(`vortax://intro/?accent=${s.accent}&color=${encodeURIComponent(s.accentColor)}&second=${encodeURIComponent(s.accentB)}&ink=${encodeURIComponent(s.inkColor)}&own=${encodeURIComponent(JSON.stringify(s.ownSounds.intro ? { intro: s.ownSounds.intro } : {}))}&sounds=${s.sounds ? 1 : 0}&volume=${s.soundVolume}`);
   }
 
   // ---- layout -----------------------------------------------------------
@@ -422,9 +442,8 @@ class Win {
       if (this.gone) { done(false); return; }
       this.hideOverlay(); this.overlayKind = 'ask';
       this.asking = (yes) => { this.asking = null; this.hideOverlay(); if (!this.gone) this.wc?.focus(); done(yes); };
-      const { accent, accentColor, motion } = this.ctx.settings;
       this.fitAsk(); this.bw.contentView.addChildView(this.overlay); this.overlay.setVisible(true);
-      this.overlay.webContents.send('ui-event', 'show', { kind: 'ask', settings: { accent, accentColor, motion }, ...d }); this.overlay.webContents.focus();
+      this.overlay.webContents.send('ui-event', 'show', { kind: 'ask', settings: this.ctx.settings, ...d }); this.overlay.webContents.focus();
     });
     return (this.asks = (this.asks || Promise.resolve()).then(next));
   }
@@ -442,7 +461,7 @@ class Win {
     this.bw.contentView.addChildView(this.overlay); // keep on top
     this.overlay.setVisible(true);
     this.overlay.webContents.send('ui-event', 'show', { kind, ...data });
-    if (kind !== 'suggest' && kind !== 'tabs') this.overlay.webContents.focus();
+    if (kind !== 'suggest' && kind !== 'tabs' && kind !== 'pw') this.overlay.webContents.focus();
   }
   overlaySize(want) {
     if (!this.overlayKind || this.asking) return;
@@ -473,19 +492,19 @@ class Win {
       tabs: this.inWs().map((t) => ({ id: t.id, wc: t.view?.webContents.id, title: t.title, url: t.url, favicon: t.favicon, loading: t.loading, audible: t.audible, muted: t.muted, pinned: t.pinned, sleeping: !t.view })),
       active: this.active, split: this.shared?.ids || [], frame: this.frame, activeWc: this.wc?.id, priv: this.priv,
       ws: this.ws, workspaces: ctx.settings.workspaces.map((w) => ({ ...w, count: this.inWs(w.id).length })),
-      url: c?.url || '', back: !!h?.canGoBack(), forward: !!h?.canGoForward(), blocked: c?.blocked || 0, hasLogin: !!c?.hasLogin, youtube: yt.isYouTube(c?.url || ''), media: !!c?.media, accentColor: ctx.settings.accentColor,
+      accounts: ctx.accounts, url: c?.url || '', back: !!h?.canGoBack(), forward: !!h?.canGoForward(), blocked: c?.blocked || 0, hasLogin: !!c?.hasLogin, youtube: yt.isYouTube(c?.url || ''), media: !!c?.media, accentColor: ctx.settings.accentColor,
       zoom: this.wc ? Math.round(this.wc.getZoomFactor() * 100) : 100,
       starred: !!c && ctx.bookmarks.some((b) => b.url === c.url), bookmarks: ctx.settings.showBookmarks ? ctx.bookmarks.filter((b) => b.folder === 'bar').slice(0, 120) : null, folders: ctx.settings.showBookmarks ? ctx.barFolders() : [],
       panelRects: this.panelRects, panels: ctx.settings.panels, extHidden: ctx.settings.extHidden, badges: this.badges || {},
       net: ctx.netState(), adblock: c ? ctx.blocker.isOn(c.url) : true, downloads: ctx.downloadState(),
       bar: bar ? { id: bar.id, text: bar.text, buttons: bar.buttons, fields: bar.fields } : null,
-      accent: ctx.settings.accent, motion: ctx.settings.motion, sounds: ctx.settings.sounds, intro: !!this.intro, soundPack: ctx.settings.soundPack, keyStyle: ctx.settings.keyStyle, soundVolume: ctx.settings.soundVolume, keySounds: ctx.settings.keySounds, full: !!this.fsTab,
+      accent: ctx.settings.accent, accentB: ctx.settings.accentB, inkColor: ctx.settings.inkColor, ownSounds: ctx.settings.ownSounds, motion: ctx.settings.motion, sounds: ctx.settings.sounds, intro: !!this.intro, soundPack: ctx.settings.soundPack, keyStyle: ctx.settings.keyStyle, soundVolume: ctx.settings.soundVolume, keySounds: ctx.settings.keySounds, full: !!this.fsTab,
     };
   }
 
   // ---- actions ----------------------------------------------------------
-  zoom(d, wc = this.wc) { if (!wc) return; wc.setZoomFactor(d === 0 ? 1 : Math.min(5, Math.max(0.25, Math.round((wc.getZoomFactor() + d * 0.1) * 10) / 10))); this.push();
-    const host = hostOf(wc.getURL()); if (wc === this.wc && host && !this.priv) { const f = wc.getZoomFactor(), z = this.ctx.settings.zooms; if (Math.abs(f - 1) < 0.01) delete z[host]; else z[host] = f; this.ctx.saveSettings(); } }
+  zoom(d, wc = this.wc) { if (!wc) return; wc.setZoomFactor(d === 0 ? this.ctx.settings.pageZoom : Math.min(5, Math.max(0.25, Math.round((wc.getZoomFactor() + d * 0.1) * 10) / 10))); this.push();
+    const host = hostOf(wc.getURL()); if (wc === this.wc && host && !this.priv) { const f = wc.getZoomFactor(), z = this.ctx.settings.zooms; if (Math.abs(f - this.ctx.settings.pageZoom) < 0.01) delete z[host]; else z[host] = f; this.ctx.saveSettings(); } }
 
   async snapshot() {
     const img = await this.wc?.capturePage(); if (!img || img.isEmpty()) return;
@@ -576,7 +595,7 @@ class Win {
       { label: 'Reload', click: () => this.reload(false, t) },
       { label: 'Duplicate', click: () => this.open(t.url, { after: t }) },
       { label: t.pinned ? 'Unpin' : 'Pin', click: () => { t.pinned = !t.pinned; this.tabs.sort((a, b) => b.pinned - a.pinned); this.push(); this.ctx.saveSession(); } },
-      { label: t.muted ? 'Unmute' : 'Mute', click: () => { t.muted = !t.muted; t.view?.webContents.setAudioMuted(t.muted); this.push(); } },
+      { label: t.muted ? 'Unmute' : 'Mute', click: () => this.mute(id) },
       this.shared && this.onScreen(id) ? { label: 'Take out of split view', click: () => this.dropSplit(id) } : { label: 'Add to split view', enabled: id !== this.active && (!this.shared || this.shared.ids.length < tiles.MAX), click: () => this.addSplit(id) },
       { label: 'Leave split view', visible: !!this.shared, click: () => this.toggleSplit() },
       { label: 'Put to sleep', enabled: id !== this.active && !!t.view, click: () => this.sleep(t) },

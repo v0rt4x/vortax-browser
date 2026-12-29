@@ -1,6 +1,6 @@
 // The new tab page: clock, weather, search, shortcuts and news, all changeable in place.
 import { icon, el, fav, host } from '/icons.js';
-export const SCENES = { vortex: 'Vortex', aurora: 'Aurora', sunset: 'Sunset', ocean: 'Ocean', forest: 'Forest', night: 'Night city', plain: 'Plain', color: 'My colour', custom: 'My picture' };
+export const SCENES = { vortex: 'Vortex', aurora: 'Aurora', sunset: 'Sunset', ocean: 'Ocean', forest: 'Forest', night: 'Night city', synth: 'Synthwave', stars: 'Deep space', carbon: 'Carbon', candy: 'Candy', plain: 'Plain', color: 'My colour', custom: 'My picture' };
 const TOPIC = { '': 'Top stories', WORLD: 'World', NATION: 'My country', BUSINESS: 'Business', TECHNOLOGY: 'Technology', ENTERTAINMENT: 'Entertainment', SPORTS: 'Sport', SCIENCE: 'Science', HEALTH: 'Health' };
 const SKY = (c, day = true) => (c === 0 ? [day ? 'sun' : 'moon', 'Clear'] : c <= 2 ? [day ? 'partly' : 'cloud', 'Partly cloudy'] : c === 3 ? ['cloud', 'Cloudy'] : c <= 48 ? ['fog', 'Fog'] : c <= 57 ? ['rain', 'Drizzle'] : c <= 67 ? ['rain', 'Rain'] : c <= 77 ? ['snow', 'Snow'] : c <= 82 ? ['rain', 'Showers'] : c <= 86 ? ['snow', 'Snow showers'] : ['storm', 'Thunderstorm']);
 const ago = (t) => { const m = Math.max(1, Math.round((Date.now() - t) / 60000)); return !t ? '' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
@@ -39,7 +39,7 @@ export async function newtab({ call, toast, look, sky }) {
   }
 
   // ---- pieces
-  const input = el('input', { ariaLabel: 'Search', placeholder: H.priv ? 'Search privately' : 'Search without being followed', autocomplete: 'off', spellcheck: false });
+  const input = el('input', { ariaLabel: 'Search', placeholder: H.priv ? 'Search privately' : 'Search the web', autocomplete: 'off', spellcheck: false });
   // Typing anywhere on the page starts a search.
   addEventListener('keydown', (e) => { if (e.target === document.body && e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.altKey && !e.metaKey) input.focus(); });
   let dragged = null;
@@ -65,7 +65,7 @@ export async function newtab({ call, toast, look, sky }) {
   };
   app.replaceChildren(el('div', { className: `home${o.news && !H.priv ? ' tall' : ''}` },
     o.clock && el('div', { className: 'when' }, clock, date), wx,
-    el('form', { className: 'seek', onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) call('search', input.value); } }, el('span', { html: icon('search', 20), style: 'display:grid;color:var(--a)' }), input),
+    el('form', { className: 'seek', onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) call('search', input.value); } }, el('span', { html: icon('search', 20), style: 'display:grid;color:var(--a)' }), input, el('select', { title: 'Search engine', ariaLabel: 'Search engine', onchange: (e) => { s.engine = e.target.value; call('set', { engine: s.engine }); input.focus(); } }, H.engines.map(([id, t]) => el('option', { value: id, selected: id === s.engine }, t)))),
     !H.welcomed && !H.priv && el('div', { className: 'hello' }, el('div', {}, el('b', {}, 'Bring everything from your old browser'), el('p', {}, 'Bookmarks, speed dials, history, open tabs, extensions and passwords. Your old browser stays as it is.')), el('button', { className: 'btn main', onclick: () => { call('welcomed'); location.href = 'vortax://import/'; } }, 'Import'), el('button', { className: 'ib', title: 'Dismiss', ariaLabel: 'Dismiss', html: icon('stop', 16), onclick: () => { call('welcomed'); document.querySelector('.hello').remove(); } })),
     !H.priv && (o.dials || o.top) && el('div', { className: 'dials' }, o.dials && H.dials.map((d) => dial({ ...d, dial: true })), o.top && H.top.map(dial), el('button', { className: 'dial go', onclick: () => edit() }, el('span', { className: 'plus', html: icon('plus', 20) }), el('span', {}, 'Add'))),
     feed,
