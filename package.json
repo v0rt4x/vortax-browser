@@ -1,7 +1,7 @@
 {
   "name": "vortax-browser",
   "productName": "VORTAX",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "VORTAX web browser",
   "author": "Mohamed",
   "private": true,
@@ -9,7 +9,7 @@
   "scripts": {
     "build": "node build/bundle.js",
     "start": "npm run build && electron .",
-    "test": "npm run build && node test/import.cjs && node test/cookies.cjs && node test/home.cjs && node test/split.cjs && node test/mods.cjs && node test/vault.cjs && node test/sync.cjs && node test/player.mjs && node test/ask.mjs && node test/tools.mjs && node test/settings.mjs && node test/passwords.mjs sites && node test/passwords.mjs page && node test/account.mjs && node test/smoke.mjs",
+    "test": "npm run build && node test/import.cjs && node test/cookies.cjs && node test/home.cjs && node test/split.cjs && node test/mods.cjs && node test/vault.cjs && node test/sync.cjs && node test/player.mjs && node test/ask.mjs && node test/tools.mjs && node test/toolbox.mjs && node test/settings.mjs && node test/passwords.mjs sites && node test/passwords.mjs page && node test/account.mjs && node test/smoke.mjs",
     "engine": "node build/make-engine.js",
     "dist": "npm run build && node build/licenses.js && electron-builder --win nsis --publish never",
     "release": "npm run build && node build/licenses.js && electron-builder --win nsis --publish always"
@@ -19,7 +19,8 @@
     "electronDist": "node_modules/electron/dist",
     "files": [
       "src/**/*",
-      "!src/preload/**"
+      "!src/preload/**",
+      "!src/tools/**"
     ],
     "win": {
       "icon": "build/icon.ico",
@@ -83,11 +84,24 @@
     "tldts-experimental": "^7.6.10"
   },
   "devDependencies": {
+    "@cantoo/pdf-lib": "^2.11.1",
     "@ghostery/adblocker-extended-selectors": "^2.20.3",
+    "@mediabunny/mp3-encoder": "^1.66.8",
+    "@pdf-lib/fontkit": "^1.1.1",
+    "@tesseract.js-data/ara": "^1.0.0",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@tesseract.js-data/fra": "^1.0.0",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "gifenc": "^1.0.3",
+    "mammoth": "^1.13.1",
+    "mediabunny": "^1.66.8",
+    "pdfjs-dist": "^6.5.438",
     "playwright-core": "^1.66.1",
-    "simple-icons": "^16.41.0"
+    "qrcode-generator": "^2.0.4",
+    "simple-icons": "^16.41.0",
+    "tesseract.js": "^7.0.0"
   }
 }

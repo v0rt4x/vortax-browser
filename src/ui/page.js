@@ -9,7 +9,7 @@ const toast = (t) => { const n = document.getElementById('toast'); n.textContent
 const look = (s) => { applyLook(s); document.body.classList.toggle('still', !s.motion); };
 const ib = (i, label, fn) => el('button', { className: 'ib', title: label, ariaLabel: label, html: icon(i, 16), onclick: fn });
 const accounts = page !== 'newtab' && (await call('account')).offered; // no tab for something that is not there
-const NAV = [['settings', 'gear', 'Settings'], ['mods', 'cube', 'Mods'], ['history', 'clock', 'History'], ['bookmarks', 'star', 'Bookmarks'], ['downloads', 'down', 'Downloads'], ['extensions', 'puzzle', 'Extensions'], ['passwords', 'key', 'Passwords'], ['account', 'user', 'Account'], ['import', 'inbox', 'Import']];
+const NAV = [['settings', 'gear', 'Settings'], ['mods', 'cube', 'Mods'], ['history', 'clock', 'History'], ['bookmarks', 'star', 'Bookmarks'], ['downloads', 'down', 'Downloads'], ['extensions', 'puzzle', 'Extensions'], ['passwords', 'key', 'Passwords'], ['tools', 'wrench', 'Tools'], ['account', 'user', 'Account'], ['import', 'inbox', 'Import']];
 const frame = (title, ...kids) => { document.title = title; const main = el('main', {}, el('h1', {}, title), ...kids); app.replaceChildren(el('nav', { className: 'nav', ariaLabel: 'VORTAX pages' }, NAV.filter(([p]) => p !== 'account' || accounts).map(([p, i, t]) => el('button', { className: p === page ? 'on' : '', html: icon(i, 16), onclick: () => { location.href = `vortax://${p}/`; } }, t))), el('div', { className: 'wrap' }, main)); return main; };
 const row = (t, note, c) => el('label', { className: 'row' }, el('div', {}, t, note ? el('small', {}, note) : null), c);
 const go = (url) => (e) => call('open', { url, newTab: e.ctrlKey || e.button === 1 });
@@ -21,6 +21,7 @@ const views = {
 
   settings: () => settings(kit),
   mods: () => modsPage(kit),
+  tools: async () => { views.kitTools = await import('/tools.js'); return views.kitTools.toolsPage(kit); }, // only this page pays for it
 
   async history() {
     let q = '', off = 0, last = '';
@@ -123,6 +124,6 @@ function sky(motion) {
   if (!still) requestAnimationFrame(loop);
 }
 
-vx.on((name, d) => { if (name === 'update') drawUpdate(kit, d); if (name === 'settings') look(d); if (name === page && page === 'passwords') views.passwords(); if (name === page && page === 'account' && !document.querySelector('dialog[open]')) views.account(); if (name === 'place' && page === 'newtab' && !document.querySelector('dialog[open]')) views.newtab(); if (name === page && page === 'downloads') { clearTimeout(views.t); views.t = setTimeout(views.downloads, 250); } if (name === page && page === 'extensions') views.extensions(); });
+vx.on((name, d) => { if (name === 'scan') views.kitTools?.scanned(d); if (name === 'update') drawUpdate(kit, d); if (name === 'settings') look(d); if (name === page && page === 'passwords') views.passwords(); if (name === page && page === 'account' && !document.querySelector('dialog[open]')) views.account(); if (name === 'place' && page === 'newtab' && !document.querySelector('dialog[open]')) views.newtab(); if (name === page && page === 'downloads') { clearTimeout(views.t); views.t = setTimeout(views.downloads, 250); } if (name === page && page === 'extensions') views.extensions(); });
 if (page !== 'newtab') call('home').then((h) => look(h.settings));
 (views[page] || views.newtab)();

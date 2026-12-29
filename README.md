@@ -45,6 +45,16 @@ A button appears in the address bar when a page plays video: stable volume, voic
 - Install from the **Chrome Web Store** and load local **`.crx`** files — your favourite extensions, just like Chrome.
 - **Extensions menu** on the toolbar: open, pin, unpin, change options or remove each one.
 
+### 🧰 PDF, audio and video tools
+Everything runs on your PC; no file is uploaded.
+- **PDF**: merge, split, organize, compress, repair, OCR (English, French, Arabic), edit, sign, watermark, rotate, crop, page numbers, forms, protect, unlock, redact, compare, summarize, PDF/A, scan with your phone.
+- **Convert PDFs** to and from Word, PowerPoint, Excel and pictures, to Markdown, and from web pages. Office files use Microsoft Office when it is installed, and a simpler built-in converter when it is not.
+- **Audio and video**: MP4, WebM, MOV, MKV, GIF, MP3, M4A, WAV and OGG, with cutting, resizing and a size limit. AVI, WMV and FLV cannot be read.
+- **Workflows**: several tools in a row, saved for next time.
+
+### 👤 VORTAX account (optional)
+Your settings, bookmarks, passwords and extensions come back after a reinstall or on another PC. They are locked on your PC before they are sent, so the server cannot read them. Only a name and a password, no email.
+
 ### 📥 Bring over your old browser
 One-click import from **Opera GX, Opera, Chrome, Edge, Brave, Vivaldi, Chromium and Firefox**:
 - Bookmarks & folders, history, pinned tabs, search engine, downloads folder, zoom levels, extensions, saved passwords, and real site icons.
@@ -95,6 +105,8 @@ VORTAX is built for privacy, but no tool is magic:
 - **Hidden mode** hides *who* you are, not the fact that you're using a hidden network — public exit nodes are detectable as Tor, and sites may flag or block them. For a hidden-and-undetectable IP, use **Fast mode with a VPN**.
 - Google does not allow password sign-in in browsers built on an app framework, and VORTAX is one. Sign in to Google in another browser, close it, then import your sign-ins. Chrome and Edge lock theirs, so this works from Opera GX, Opera or Firefox. Google may still ask you to sign in again later.
 - Some services also refuse sign-ins over the hidden network; use Fast mode for those.
+
+**VORTAX account:** used only if you create one. The server (Cloudflare) keeps your account name, the names of your signed-in PCs and one locked parcel, and sees the IP you connect from.
 
 **What the new tab page contacts:** weather comes from Open-Meteo, which gets your place rounded to about 10 km. Headlines come from Google News, or BBC News if that does not answer. Your place is looked up from your IP by ipwho.is. These requests use the same route as your browsing, are skipped in private windows, and weather and news can be turned off under *Customise*.
 

@@ -43,4 +43,13 @@ Notes
 
 ## Account server
 
-`server/index.php` is the whole server (PHP 8 with pdo_sqlite, HTTPS only). Upload it as `index.php` of its own site; it makes `vortax-data/` beside the public folder, never inside it. Put its address in `ACCOUNTS` in `src/main.js`. While that is empty, the account button is hidden. Back up `vortax-data/accounts.db`: it holds every account, locked.
+`server/` is the whole server: a Cloudflare Worker with a D1 database, both on the free plan. Put the tool on this PC once: `npm i wrangler --prefix .cache/wrangler`. `test/account.mjs` then runs the real server code locally; without it that test is skipped.
+
+Putting it online, from `server/`, with `npx --prefix ../.cache/wrangler wrangler` as `wrangler`:
+
+1. `wrangler login` (the owner signs in to Cloudflare in the browser)
+2. `wrangler d1 create vortax-account`, and put the printed id in `wrangler.toml`
+3. `wrangler d1 execute vortax-account --remote --file schema.sql`
+4. `wrangler deploy`, and put the printed address in `ACCOUNTS` in `src/main.js`
+
+While `ACCOUNTS` is empty, everything about accounts is hidden. Backup: `wrangler d1 export vortax-account --remote --output backup.sql`. It holds every account, locked, so keep it private.

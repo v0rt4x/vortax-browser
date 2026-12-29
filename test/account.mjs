@@ -1,25 +1,31 @@
-// The account with the real server code and two "PCs": node test/account.mjs [folder for pictures]. Needs PHP (env PHP=path).
+// The account with the real server code and two "PCs": node test/account.mjs [folder for pictures]. Needs Cloudflare's wrangler in .cache/wrangler, see RELEASING.md. LIVE=address uses the server that is online, with accounts named test-... that it deletes again.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { start, sleep } from './lib.mjs';
-const php = process.env.PHP || 'D:/claude/tools/php/php.exe'; if (!fs.existsSync(php)) { console.log('account: skipped, no PHP here'); process.exit(0); }
-const store = fs.mkdtempSync(path.join(os.tmpdir(), 'vortax-acc-')), shots = process.argv[2], URL_ = 'http://127.0.0.1:8790/'; process.env.VORTAX_ACCOUNTS = URL_;
-const srv = spawn(php, ['-S', '127.0.0.1:8790', '-t', 'server'], { env: { ...process.env, VORTAX_DATA: store }, stdio: 'ignore' }); await sleep(700);
+const wr = path.resolve('.cache/wrangler/node_modules/wrangler/bin/wrangler.js'); if (!fs.existsSync(wr)) { console.log('account: skipped, no wrangler here'); process.exit(0); }
+const store = fs.mkdtempSync(path.join(os.tmpdir(), 'vortax-acc-')), shots = process.argv[2], live = process.env.LIVE, URL_ = live || 'http://127.0.0.1:8790/'; process.env.VORTAX_ACCOUNTS = URL_;
+const env = { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' }, conf = ['--persist-to', store, '-c', 'server/wrangler.toml'];
+if (!live) execFileSync(process.execPath, [wr, 'd1', 'execute', 'vortax-account', '--local', '--file', 'server/schema.sql', '-y', ...conf], { env, stdio: 'pipe' });
+const said = [], srv = live ? null : spawn(process.execPath, [wr, 'dev', '--port', '8790', '--ip', '127.0.0.1', ...conf], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+if (srv) for (const s of [srv.stdout, srv.stderr]) s.on('data', (d) => said.push(String(d)));
+for (let i = 0; i < 100; i++) { if (await fetch(URL_).then((r) => r.ok, () => false)) break; await sleep(200); }
+const halt = () => { if (srv) try { execFileSync('taskkill', ['/PID', String(srv.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {} };
 let bad = 0; const ok = (name, c, extra = '') => { if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', name, c ? '' : JSON.stringify(extra)); };
-const apps = [], bye = (code) => { srv.kill(); for (const a of apps) a.app.process().kill(); process.exit(code); }; process.on('uncaughtException', (x) => { (async () => { console.log('FAIL', x.stack.slice(0, 500)); for (const v of apps) console.log(await v.W('return trail').catch((e) => e.message.slice(0, 80))); bye(1); })(); });
+const apps = [], bye = (code) => { halt(); for (const a of apps) a.app.process().kill(); process.exit(code); }; process.on('uncaughtException', (x) => { (async () => { console.log('FAIL', x.stack.slice(0, 500)); for (const v of apps) console.log(await v.W('return trail').catch((e) => e.message.slice(0, 80))); bye(1); })(); });
 setTimeout(() => { console.log('TIMEOUT'); bye(1); }, 90000).unref();
 const pc = async (extra = {}) => { const v = await start({ settings: { mode: 'direct', startup: 'new', vaultLock: 0, ...extra } }); apps.push(v); v.W = (body, a) => v.ev((e, [b, a]) => new Function('w', 'V', 'e', 'a', `return (async()=>{${b}})()`)(global.vortax.ctx.last, global.vortax, e, a), [body, a]); v.pic = (n) => shots && v.shot(path.join(shots, n + '.png')); v.call = (c, a) => v.inTab(`vx.call(${JSON.stringify(c)},${JSON.stringify(a)})`); await v.W(`w.show('account')`); await sleep(1200); await v.W(`global.trail=[];w.wc.on('did-start-navigation',(d)=>d.isMainFrame&&trail.push(['nav',d.url]));w.wc.on('render-process-gone',(_e,d)=>trail.push(['gone',d.reason]));w.wc.on('destroyed',()=>trail.push(['closed']));w.wc.on('input-event',(_e,i)=>i.type==='mouseDown'&&trail.push(['click']))`); return v; };
 const post = (b) => fetch(URL_, { method: 'POST', body: JSON.stringify(b) }).then(async (r) => ({ code: r.status, ...await r.json() })), sync = (v) => v.W('await V.account.sync();return V.account.error');
-const NAME = 'sam@a.test', PASS = 'Purple-Giraffe-Boat-9', NEXT = 'Orange-Lantern-Hill-3', MASTER = 'winter apple train';
+const NAME = `sam@test-${Date.now()}`, PASS = 'Purple-Giraffe-Boat-9', NEXT = 'Orange-Lantern-Hill-3', MASTER = 'winter apple train';
+const BIG = `test-big-${Date.now()}`;
 const [a, b] = await Promise.all([pc(), pc()]);
 
 // PC one: a life worth keeping
 await a.W(`V.vault.put({origin:'https://shop.test',user:'sam',pass:'Shop-Pass-55'});V.vault.save({type:'card',title:'Everyday',number:'4242424242424242'});await V.vault.protect(a);V.setSettings({accent:'crimson',engine:'bing'});V.ctx.bookmarks.push({url:'https://news.test/',title:'News',folder:'bar'});V.ctx.history.add('https://seen.test/page','Seen')`, MASTER);
 await a.pic('join'); ok('weak password refused', /longer/.test((await a.call('accountJoin', { name: NAME, pass: 'password12' })).error));
 const { code, error } = await a.call('accountJoin', { name: NAME, pass: PASS }); ok('account made, with a code', /^([A-Z2-9]{5}-){4}[A-Z2-9]{5}$/.test(code || ''), error); ok('first save', await sync(a) === '', await sync(a));
-const raw = () => fs.readdirSync(store).map((f) => { try { return fs.readFileSync(path.join(store, f), 'latin1'); } catch { return ''; } }).join(''); ok('the server holds nothing readable', !/Shop-Pass|shop\.test|news\.test|seen\.test|crimson|4242|Purple-Gir/.test(raw()) && !raw().includes(code));
+const raw = () => fs.readdirSync(store, { recursive: true }).map((f) => { try { return fs.readFileSync(path.join(store, f), 'latin1'); } catch { return ''; } }).join(''); ok('the server holds nothing readable', !/Shop-Pass|shop\.test|news\.test|seen\.test|crimson|4242|Purple-Gir/.test(raw()) && !raw().includes(code));
 ok('taken name', /taken/.test((await b.call('accountJoin', { name: NAME.toUpperCase(), pass: PASS })).error)); ok('wrong password', /not right/.test((await b.call('accountLogin', { name: NAME, pass: 'nope nope nope' })).error));
 
 // PC two: fresh install, sign in
@@ -42,7 +48,10 @@ const re = await b.call('accountRecover', { name: NAME, code: code.toLowerCase()
 ok('old password is dead', /not right/.test((await a.call('accountLogin', { name: NAME, pass: PASS })).error)); ok('new one works', !(await a.call('accountLogin', { name: NAME, pass: NEXT })).error && await a.W(`return V.vault.items.length===2&&V.account.error===''`), await a.W('return [V.vault.items.length,V.account.error,V.account.need]'));
 // the server on its own
 ok('no token, no parcel', (await post({ do: 'get', token: 'a'.repeat(64) })).code === 401); ok('stale save refused', (await post({ do: 'put', token: await a.W('return V.account.state.token'), rev: 0, box: 'x' })).code === 409); ok('nonsense refused', (await post({ do: 'put', token: ['x'] })).code === 400 && (await post({ do: "x' OR 1" })).code === 400);
-let last; const key = 'A'.repeat(43); for (let i = 0; i < 9; i++) last = await post({ do: 'login', name: 'someone', auth: key }); ok('guessing is slowed down', last.code === 429, last);
-ok('delete', !(await a.call('accountDelete', { pass: NEXT })).error); ok('gone from the server, kept here', (await post({ do: 'login', name: NAME, auth: key })).code === 403 && !raw().includes(NAME) | await a.W('return V.vault.items.length===2'));
-const errs = [...a.log, ...b.log].filter((l) => /TypeError|ReferenceError|Unhandled/.test(l)); ok('no errors', !errs.length, errs.slice(0, 3));
-await Promise.all([a.stop(), b.stop()]); srv.kill(); console.log(bad ? `${bad} FAILED` : 'all passed'); process.exit(bad ? 1 : 0);
+const key = 'A'.repeat(43), big = (await post({ do: 'join', name: BIG, auth: key, code: key, wraps: { pass: 1 } })).token, load = Array.from({ length: 350000 }, (_, i) => String(i).padStart(10, '0')).join('');
+ok('a big parcel comes back whole', (await post({ do: 'put', token: big, rev: 0, box: load })).rev === 1 && (await post({ do: 'get', token: big })).box === load); ok('too big is refused', (await post({ do: 'put', token: big, rev: 1, box: 'x'.repeat(4000001) })).error === 'big');
+const race = await Promise.all(['one', 'two', 'three'].map((box) => post({ do: 'put', token: big, rev: 1, box }))), won = race.findIndex((r) => r.rev === 2); ok('of three saves at once, one wins whole', race.filter((r) => r.code === 409).length === 2 && (await post({ do: 'get', token: big })).box === ['one', 'two', 'three'][won], race);
+let last; for (let i = 0; i < 9; i++) last = await post({ do: 'login', name: `test-nobody-${NAME.slice(9)}`, auth: key }); ok('guessing is slowed down', last.code === 429, last);
+ok('big one deleted', !(await post({ do: 'delete', name: BIG, auth: key })).error); ok('delete', !(await a.call('accountDelete', { pass: NEXT })).error); ok('gone from the server, kept here', (await post({ do: 'login', name: NAME, auth: key })).code === 403 && !raw().includes(NAME) | await a.W('return V.vault.items.length===2'));
+ok('the server logged no errors', !/\[ERROR\]|D1_ERROR|Uncaught/.test(said.join('')), said.join('').match(/.*(ERROR|Uncaught).*/)?.[0]); const errs = [...a.log, ...b.log].filter((l) => /TypeError|ReferenceError|Unhandled/.test(l)); ok('no errors', !errs.length, errs.slice(0, 3));
+await Promise.all([a.stop(), b.stop()]); halt(); console.log(bad ? `${bad} FAILED` : 'all passed'); process.exit(bad ? 1 : 0);

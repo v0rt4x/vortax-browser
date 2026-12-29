@@ -149,7 +149,7 @@ document.documentElement.addEventListener('pointerenter', () => { if (kind === '
 document.documentElement.addEventListener('pointerleave', () => { if (kind === 'tabs') call('peekEnd'); });
 
 // ---- main menu: the logo opens a tab, the places you go circle around it, then tools for this page
-const AROUND = [['history', 'clock', 'History', 'Ctrl+H'], ['bookmarks', 'star', 'Bookmarks'], ['downloads', 'down', 'Downloads', 'Ctrl+J'], ['passwords', 'key', 'Passwords'], ['settings', 'gear', 'Settings'], ['extensions', 'puzzle', 'Extensions'], ['private', 'mask', 'Private', 'Ctrl+Shift+N'], ['window', 'win', 'New window', 'Ctrl+N']];
+const AROUND = [['history', 'clock', 'History', 'Ctrl+H'], ['bookmarks', 'star', 'Bookmarks'], ['downloads', 'down', 'Downloads', 'Ctrl+J'], ['passwords', 'key', 'Passwords'], ['settings', 'gear', 'Settings'], ['extensions', 'puzzle', 'Extensions'], ['tools', 'wrench', 'Tools'], ['private', 'mask', 'Private', 'Ctrl+Shift+N'], ['window', 'win', 'New window', 'Ctrl+N']];
 const HERE = [['find', 'search', 'Find', 'Ctrl+F'], ['split', 'split', 'Split view', 'Ctrl+Shift+E'], ['record', 'rec', 'Record'], ['snapshot', 'shot', 'Snapshot', 'Ctrl+Shift+S'], ['pip', 'pip', 'Pop out video', 'Alt+P'], ['print', 'print', 'Print', 'Ctrl+P']];
 const REST = [['tab', 'plus', 'New tab', 'Ctrl+T'], ['control', 'gauge', 'Memory and processor'], ['burn', 'fire', 'Burn this session', 'Ctrl+Shift+Delete'], ['exit', 'power', 'Close VORTAX']];
 function menu() {

@@ -4,3 +4,4 @@ dist/
 .npmrc
 *.log
 sound-preview.wav
+.wrangler/

@@ -95,6 +95,7 @@ const DEFAULTS = {
   workspaces: [{ id: 'main', name: 'Main', icon: 'home' }, { id: 'play', name: 'Gaming', icon: 'game' }, { id: 'work', name: 'Work', icon: 'work' }],
   home: { clock: true, clockFrom: 'place', weather: true, unit: 'c', place: null, dials: true, top: true, hidden: [], news: true, newsTopic: '', newsCountry: '', stats: true, color: '#1d2a4a' }, // new tab page; place null = from the IP
   players: {}, // sound and light choices per site, for players outside YouTube
+  flows: [], // the person's own chains of PDF tools
   panelWidths: {}, extHidden: [],
   permissions: {}, welcomed: false, dlAsked: false,
   vaultLock: 15, pwOffer: true, pwPanel: true, pwNever: [], // minutes until the vault locks, 0 = when VORTAX closes

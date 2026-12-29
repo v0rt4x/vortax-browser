@@ -1,0 +1,9 @@
+name = "vortax-account"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "vortax-account"
+database_id = "ea787355-9ba2-4dfa-bdfb-ab3db61ac9de"

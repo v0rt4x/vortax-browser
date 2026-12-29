@@ -15,11 +15,12 @@ const { Blocker, hostOf } = require('./blocker.js');
 const { JsonFile, History, DEFAULTS, siteOf } = require('./store.js');
 const pw = require('./vault.js');
 const { Account } = require('./sync.js');
-const ACCOUNTS = (!app.isPackaged && process.env.VORTAX_ACCOUNTS) || ''; // address of server/index.php; empty = accounts are not offered
+const ACCOUNTS = (!app.isPackaged && process.env.VORTAX_ACCOUNTS) || 'https://vortax-account.vortax-browser.workers.dev/'; // address of the server in server/; empty = accounts are not offered
 const { findSources, readProfile, readPasswords } = require('./importer.js');
 const yt = require('./youtube.js');
 const zones = require('./zone.js');
 const crx = require('./crx.js');
+const tools = require('./tools.js');
 const homeFeeds = require('./home.js');
 const recorder = require('./recorder.js');
 const mods = require('./mods.js');
@@ -291,15 +292,19 @@ function setupSession(ses, priv = false) {
   ses.on('will-download', (_e, item, wc) => download(item, wc, priv));
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' vortax: https: http: data: blob: crx:; media-src 'self' blob: data:; font-src 'self'; connect-src 'self' crx:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+// The tools page also runs its engines: compiled code from this app, in workers. Still nothing from outside.
+const TOOLS_CSP = CSP.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:").replace("connect-src 'self'", "connect-src 'self' blob: data:").replace("font-src 'self'", "font-src 'self' data: blob:");
+const LIB = path.join(__dirname, 'dist', 'lib');
 async function serveUi(req) {
-  const u = new URL(req.url);
+  const u = new URL(req.url), csp = u.hostname === 'tools' ? TOOLS_CSP : CSP;
+  if (u.hostname === 'tools' && u.pathname.startsWith('/lib/')) { const f = path.join(LIB, decodeURIComponent(u.pathname.slice(5))); if (!f.startsWith(LIB + path.sep)) return new Response('', { status: 404 }); try { return new Response(await fs.promises.readFile(f), { headers: { 'content-type': MIME[path.extname(f)] || 'application/octet-stream', 'content-security-policy': csp } }); } catch { return new Response('', { status: 404 }); } }
   if (u.hostname === 'icons') { const i = ctx.history.icon(decodeURIComponent(u.pathname.slice(1))); return i ? new Response(Buffer.from(i.data), { headers: { 'content-type': i.type, 'cache-control': 'max-age=600', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" } }) : new Response('', { status: 404, headers: { 'cache-control': 'no-store' } }); }
   if (/^\/sounds\/[a-z]+$/.test(u.pathname)) { try { return new Response(await fs.promises.readFile(path.join(DATA, 'sounds', u.pathname.slice(8))), { headers: { 'cache-control': 'no-store' } }); } catch { return new Response('', { status: 404 }); } }
   if (u.pathname === '/wallpaper') { try { return new Response(await fs.promises.readFile(path.join(DATA, 'wallpaper')), { headers: { 'cache-control': 'no-store' } }); } catch { return new Response('', { status: 404 }); } }
   const name = u.pathname === '/' ? (['shell', 'overlay', 'intro'].includes(u.hostname) ? `${u.hostname}.html` : 'page.html') : path.basename(u.pathname);
-  try { return new Response(await fs.promises.readFile(path.join(UI, name)), { headers: { 'content-type': MIME[path.extname(name)] || 'application/octet-stream', 'content-security-policy': CSP } }); }
+  try { return new Response(await fs.promises.readFile(path.join(UI, name)), { headers: { 'content-type': MIME[path.extname(name)] || 'application/octet-stream', 'content-security-policy': csp } }); }
   catch { return new Response('Not found', { status: 404 }); }
 }
 
@@ -530,7 +535,7 @@ const siteLogins = (url) => { const d = getDomain(url) || hostOf(url); return va
 // What the main menu can do; its looks and words are in ui/overlay.js.
 const acts = {
   tab: (w) => w.open(), window: () => ctx.newWindow().open(), private: () => ctx.newWindow({ priv: true }).open(), exit: () => app.quit(), burn: (w) => burn(w),
-  ...Object.fromEntries(['history', 'bookmarks', 'downloads', 'extensions', 'passwords', 'settings'].map((p) => [p, (w) => w.show(p)])),
+  ...Object.fromEntries(['history', 'bookmarks', 'downloads', 'extensions', 'passwords', 'settings', 'tools'].map((p) => [p, (w) => w.show(p)])),
   find: (w) => { w.bw.webContents.focus(); w.send('find'); }, print: (w) => w.wc?.print(), snapshot: (w) => w.snapshot(), pip: (w) => w.pip(),
   split: (w) => w.send('tool', 'splitter'), record: (w) => w.send('tool', 'record'), control: (w) => w.send('tool', 'gauge'),
 };
@@ -685,11 +690,11 @@ const accountParts = {
 function setupAccount() {
   account = new Account({
     file: path.join(DATA, 'account.bin'), safe: safeStorage, parts: accountParts, pc: os.hostname(),
-    send: async (body) => { const r = await session.defaultSession.fetch(ACCOUNTS, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'omit', signal: AbortSignal.timeout(60000) }); return r.json(); },
+    send: async (body) => { const ask = () => session.defaultSession.fetch(ACCOUNTS, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'omit', signal: AbortSignal.timeout(60000) }); return (await ask().catch((e) => { if (e.message !== 'net::ERR_FAILED') throw e; return ask(); })).json(); }, // the engine drops the first request after an extension loads, before it leaves the PC
     changed: () => { pageEvent('account'); for (const w of wins) if (w.overlayKind === 'account') w.overlay.webContents.send('ui-event', 'account'); },
   });
   vault.saved = saveSoon; const save = bookmarksFile.save; bookmarksFile.save = function () { save.call(this); saveSoon(); };
-  setTimeout(() => account.sync(), 12000); setInterval(() => account.sync(), 15 * 60e3);
+  setTimeout(() => account.sync(), 12000); setInterval(() => account.sync(), 30 * 60e3);
 }
 const accountInfo = () => ({ ...(account ? account.info() : {}), offered: !!ACCOUNTS, locked: vault.locked });
 const strongEnough = (p) => { if (typeof p !== 'string' || p.length < 10 || pw.strength(p) < 2) throw new Error('Use a longer password: at least 10 characters, and not a common word.'); };
@@ -720,6 +725,9 @@ async function homeLive() {
   return { place, weather, news, country };
 }
 const pages = {
+  flows: (_w, list) => { if (Array.isArray(list)) setSettings({ flows: list.slice(0, 40) }); return settings.flows; },
+  toolPrint: (w, job) => tools.print(job, w.ses), toolOffice: (_w, { kind, file }) => tools.office(kind, file), toolProfile: () => tools.profile(),
+  toolScan: (w, on) => { if (!on) { tools.scanStop(); return null; } const wc = w.wc; return tools.scanStart((b) => { if (!wc.isDestroyed()) wc.send('page-event', 'scan', b); }, wc); },
   settings: () => ({ settings: publicSettings(), engines: Object.entries(ENGINES).map(([id, [name]]) => ({ id, name })), tweaks: Object.entries(mods.TWEAKS).map(([id, [name, note]]) => ({ id, name, note })), panels: Object.keys(PANELS), version: app.getVersion(), chrome: process.versions.chrome, filters: ctx.blocker.updated, net: netState(), restart: bootDark !== settings.forceDark, permissions: Object.entries(settings.permissions).flatMap(([o, p]) => Object.entries(p).map(([k, v]) => ({ origin: o, name: k, allow: v }))) }),
   set: (_w, patch) => { setSettings(patch); },
   update: (_w, act) => { if (act === 'check') ctx.checkUpdate?.(); if (act === 'restart' && updateState.state === 'ready') restartToUpdate(); return canUpdate() ? updateState : null; },

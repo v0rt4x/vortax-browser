@@ -4,7 +4,7 @@ const root = path.join(__dirname, '..'), out = path.join(__dirname, 'licenses');
 const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')).packages;
 const parts = [];
 for (const [p, x] of Object.entries(lock)) {
-  if (!p || (x.dev && !/simple-icons$|adblocker-extended-selectors$/.test(p)) || !fs.existsSync(path.join(root, p))) continue;
+  if (!p || (x.dev && !/simple-icons$|adblocker-extended-selectors$|pdfjs-dist$|pdf-lib|fflate$|mammoth$|tesseract|mediabunny|gifenc$|qrcode-generator$/.test(p)) || !fs.existsSync(path.join(root, p))) continue;
   const f = fs.readdirSync(path.join(root, p)).find((n) => /^(licen[sc]e|copying|disclaimer)/i.test(n));
   parts.push(`${p.replace(/^.*node_modules\//, '')} ${x.version} (${x.license || 'see package'})\n${f ? fs.readFileSync(path.join(root, p, f), 'utf8').trim() : ''}`);
 }
