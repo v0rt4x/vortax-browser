@@ -155,7 +155,7 @@ function draw() {
   sh.title = { ready: 'Your IP is hidden', connecting: `Hiding your IP, ${n.progress}% done`, exposed: 'Fast mode: sites see your real IP', error: `Traffic is stopped until your IP is hidden` }[n.state] + `. ${S.blocked} ads and trackers blocked on this page.`;
   if (lastState === 'connecting' && n.state === 'ready') { sh.classList.remove('pop'); void sh.offsetWidth; sh.classList.add('pop'); sound('shield'); }
   lastState = n.state;
-  $('dl').innerHTML = icon('down') + (S.downloads.active ? `<span class="p" style="--p:${Math.round(S.downloads.progress * 100)}%"></span>` : '');
+  $('dl').innerHTML = icon('down') + (S.downloads.active ? `<span class="p" style="--p:${Math.round(S.downloads.progress * 100)}%"></span>` : '') + (S.downloads.fresh ? `<b class="n">${S.downloads.fresh > 99 ? '99+' : S.downloads.fresh}</b>` : ''); $('dl').ariaLabel = S.downloads.fresh ? `Downloads, ${S.downloads.fresh} finished` : 'Downloads';
   const mk = JSON.stringify([S.bookmarks, S.folders]);
   if (mk !== markKey) {
     markKey = mk; $('marks').hidden = !S.bookmarks?.length && !S.folders?.length;
@@ -196,7 +196,7 @@ $('logo').onclick = () => call('home'); $('star').onclick = () => call('star'); 
 $('shield').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: 'shield', rect: { x: r.x, y: r.y, width: 372 } }); };
 $('yt').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: S.youtube ? 'youtube' : 'player', rect: { right: r.right, y: r.y, width: 350 } }); };
 $('safe').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: 'vault', rect: { right: r.right, y: r.y, width: 380 } }); };
-$('me').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: 'account', rect: { right: r.right, y: r.y, width: 340 } }); };
+if ($('me')) $('me').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: 'account', rect: { right: r.right, y: r.y, width: 340 } }); };
 $('menu').onclick = (e) => { const r = rectOf(e.currentTarget); call('overlay', { kind: 'menu', rect: { right: r.right, y: r.y, width: 384 } }); };
 
 // ---- screen recorder. Capture and encoding live here because this page lasts as long as the window; src/recorder.js writes the file.

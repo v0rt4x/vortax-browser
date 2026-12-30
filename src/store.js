@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
+const cookieId = (c) => `${c.domain}|${c.path}|${c.name}`;
 const siteOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
 class JsonFile {
@@ -35,7 +36,9 @@ class History {
     db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA secure_delete=ON;
       CREATE TABLE IF NOT EXISTS urls(url TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', visits INTEGER NOT NULL DEFAULT 1, last INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS icons(host TEXT PRIMARY KEY, type TEXT NOT NULL, data BLOB NOT NULL, at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS cookies(id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS urls_last ON urls(last DESC);`);
+    this.used = new Map(); // sites opened since the start, for clearing their files after the history itself is gone; never saved
     this.q = {
       add: db.prepare(`INSERT INTO urls(url,title,visits,last) VALUES(?,?,?,?) ON CONFLICT(url) DO UPDATE SET
         visits=visits+excluded.visits, last=max(last,excluded.last), title=CASE WHEN excluded.title<>'' THEN excluded.title ELSE title END`),
@@ -46,19 +49,25 @@ class History {
       suggest: db.prepare(`SELECT url,title,visits,last FROM urls WHERE url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\' ORDER BY visits DESC, last DESC LIMIT 30`),
       top: db.prepare(`SELECT url,title,visits FROM urls WHERE url LIKE 'http%' ORDER BY visits DESC LIMIT 60`),
       del: db.prepare('DELETE FROM urls WHERE url=?'),
-      since: db.prepare('DELETE FROM urls WHERE last>=?'),
+      between: db.prepare('DELETE FROM urls WHERE last>=? AND last<=?'), opened: db.prepare("SELECT url FROM urls WHERE last>=? AND last<=? AND url LIKE 'http%'"),
+      born: db.prepare('INSERT OR IGNORE INTO cookies VALUES(?,?)'), gone: db.prepare('DELETE FROM cookies WHERE id=?'), young: db.prepare('SELECT id FROM cookies WHERE at>=? AND at<=?'),
       count: db.prepare('SELECT count(*) n FROM urls'),
       icon: db.prepare('SELECT type, data, at FROM icons WHERE host=?'), setIcon: db.prepare('INSERT OR REPLACE INTO icons VALUES(?,?,?,?)'),
     };
   }
-  add(url, title) { this.q.add.run(url, title || '', 1, Date.now()); }
+  add(url, title) { const now = Date.now(); this.q.add.run(url, title || '', 1, now); this.used.set(new URL(url).origin, now); }
   setTitle(url, title) { this.q.title.run(title, url); }
   like(s) { return `%${s.replace(/[\\%_]/g, '\\$&')}%`; }
   list(query = '', offset = 0) { const l = this.like(query); return this.q.list.all(l, l, offset); }
   suggest(query) { const l = this.like(query); return this.q.suggest.all(l, l); }
   top() { return this.q.top.all(); }
   remove(url) { this.q.del.run(url); }
-  clear(since = 0) { this.q.since.run(since); this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); }
+  clear(since = 0, until = Number.MAX_SAFE_INTEGER) { this.q.between.run(since, until); this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); }
+  origins(since, until) { return [...new Set([...this.q.opened.all(since, until).map((r) => URL.parse(r.url)?.origin).filter(Boolean), ...[...this.used].filter(([, at]) => at >= since && at <= until).map(([o]) => o)])]; }
+  // The engine does not tell when a cookie was made, so its first appearance is noted here. Renewing it does not change that.
+  cookie(c, cause, removed) { const id = cookieId(c); if (!removed) this.q.born.run(id, Date.now()); else if (cause !== 'overwrite' && cause !== 'expired-overwrite') this.q.gone.run(id); }
+  forgetCookies() { this.db.exec('DELETE FROM cookies'); }
+  cookies(since, until) { return new Set(this.q.young.all(since, until).map((r) => r.id)); }
   recent(n) { return this.db.prepare("SELECT url,title,visits,last FROM urls WHERE url LIKE 'http%' ORDER BY last DESC LIMIT ?").all(n).map((r) => ({ ...r })); }
   count() { return this.q.count.get().n; }
   icon(host) { return this.q.icon.get(host); }
@@ -101,4 +110,4 @@ const DEFAULTS = {
   vaultLock: 15, pwOffer: true, pwPanel: true, pwNever: [], // minutes until the vault locks, 0 = when VORTAX closes
 };
 
-module.exports = { JsonFile, History, DEFAULTS, siteOf, path };
+module.exports = { cookieId, JsonFile, History, DEFAULTS, siteOf, path };

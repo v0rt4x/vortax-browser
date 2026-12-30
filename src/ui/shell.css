@@ -65,3 +65,4 @@ browser-action-list{display:flex;gap:2px}browser-action-list::part(action){width
 #rec{display:flex;align-items:center;gap:4px;height:32px;padding:0 4px 0 11px;margin-right:4px;border-radius:10px;background:color-mix(in srgb,var(--bad) 17%,transparent);flex:none}#rec[hidden]{display:none}#rec b{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;margin:0 5px}
 #rec i{width:9px;height:9px;border-radius:50%;background:var(--dim)}#rec.live i{background:var(--bad);animation:beat 1.4s ease-in-out infinite}@keyframes beat{50%{opacity:.35}}
 #rec button{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;color:var(--soft)}#rec button:hover{background:var(--line);color:var(--text)}#record.live{color:var(--bad)}
+#dl .n{position:absolute;top:1px;right:0;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--a);color:var(--ink);font:700 10px/16px Bahnschrift,sans-serif;text-align:center;pointer-events:none}

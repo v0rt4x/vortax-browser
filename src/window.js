@@ -158,6 +158,7 @@ class Win {
     this.hideOverlay();
     this.layout();
     if (!this.priv) this.ctx.extensions?.selectTab(t.view.webContents);
+    if (/^vortax:\/\/downloads/.test(t.url)) this.ctx.seenDownloads(this.priv);
     if (t.url === NEWTAB) this.address(); else t.view.webContents.focus();
     this.push();
   }
@@ -496,7 +497,7 @@ class Win {
       zoom: this.wc ? Math.round(this.wc.getZoomFactor() * 100) : 100,
       starred: !!c && ctx.bookmarks.some((b) => b.url === c.url), bookmarks: ctx.settings.showBookmarks ? ctx.bookmarks.filter((b) => b.folder === 'bar').slice(0, 120) : null, folders: ctx.settings.showBookmarks ? ctx.barFolders() : [],
       panelRects: this.panelRects, panels: ctx.settings.panels, extHidden: ctx.settings.extHidden, badges: this.badges || {},
-      net: ctx.netState(), adblock: c ? ctx.blocker.isOn(c.url) : true, downloads: ctx.downloadState(),
+      net: ctx.netState(), adblock: c ? ctx.blocker.isOn(c.url) : true, downloads: ctx.downloadState(this.priv),
       bar: bar ? { id: bar.id, text: bar.text, buttons: bar.buttons, fields: bar.fields } : null,
       accent: ctx.settings.accent, accentB: ctx.settings.accentB, inkColor: ctx.settings.inkColor, ownSounds: ctx.settings.ownSounds, motion: ctx.settings.motion, sounds: ctx.settings.sounds, intro: !!this.intro, soundPack: ctx.settings.soundPack, keyStyle: ctx.settings.keyStyle, soundVolume: ctx.settings.soundVolume, keySounds: ctx.settings.keySounds, full: !!this.fsTab,
     };

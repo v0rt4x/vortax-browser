@@ -12,7 +12,7 @@ const webStore = require('electron-chrome-web-store');
 const { autoUpdater } = require('electron-updater');
 const { Tor } = require('./tor.js');
 const { Blocker, hostOf } = require('./blocker.js');
-const { JsonFile, History, DEFAULTS, siteOf } = require('./store.js');
+const { JsonFile, History, cookieId, DEFAULTS, siteOf } = require('./store.js');
 const pw = require('./vault.js');
 const { Account } = require('./sync.js');
 const ACCOUNTS = (!app.isPackaged && process.env.VORTAX_ACCOUNTS) || 'https://vortax-account.vortax-browser.workers.dev/'; // address of the server in server/; empty = accounts are not offered
@@ -100,7 +100,7 @@ const ctx = {
     try { const r = await wc.session.fetch(url, { credentials: 'omit' }), type = r.headers.get('content-type') || '', data = Buffer.from(await r.arrayBuffer()); if (r.ok && /^image\//.test(type) && data.length && data.length < 200e3) ctx.history.setIcon(host, type, data); } catch {}
   },
   countBlocked() { statsFile.data.blocked++; statsFile.save(); },
-  searchUrl, resolve, netState, downloadState, loadFailed, panelFailed, youtubeVideo, toggleBookmark, burn, set: setSettings,
+  searchUrl, resolve, netState, downloadState, seenDownloads, loadFailed, panelFailed, youtubeVideo, toggleBookmark, burn, set: setSettings,
 };
 
 function saveSessionNow() {
@@ -380,13 +380,15 @@ function download(item, wc, priv) {
     rec.state = state === 'interrupted' ? 'interrupted' : item.isPaused() ? 'paused' : 'running'; rec.speed = item.getCurrentBytesPerSecond();
     if (Date.now() - tick > 300) { tick = Date.now(); pushAll(); pageEvent('downloads'); }
   });
-  item.once('done', (_e, state) => { rec.got = item.getReceivedBytes(); rec.file = item.getSavePath(); rec.name = path.basename(rec.file) || name; rec.state = state === 'completed' ? 'done' : state; live.delete(rec.id); saveDownloads(); pushAll(); pageEvent('downloads');
+  item.once('done', (_e, state) => { rec.got = item.getReceivedBytes(); rec.file = item.getSavePath(); rec.name = path.basename(rec.file) || name; rec.state = state === 'completed' ? 'done' : state; rec.fresh = state === 'completed'; live.delete(rec.id); saveDownloads(); pushAll(); pageEvent('downloads');
     if (state === 'completed') (wc?.vxWin || ctx.last)?.send('sound', 'done');
     if (state === 'completed' && !priv && /\.crx$/i.test(rec.name)) (wc?.vxWin || ctx.last)?.bar({ tab: wc?.vxTab?.id, text: `Install the extension ${rec.name}?`, buttons: [['Install', 1], ['No', 0]], done: (v) => { if (v) installFile(ctx.last, rec.file).then((x) => x?.error && ctx.last.bar({ text: x.error, buttons: [] })); } }); });
   pushAll();
 }
 function saveDownloads() { const all = downloadsFile.data; const keep = all.filter((d) => !d.priv); downloadsFile.data = keep; downloadsFile.flush(); downloadsFile.data = all; }
-function downloadState() { const l = [...live.values()].filter((d) => d.rec.state === 'running'); const size = l.reduce((a, d) => a + d.rec.size, 0); return { active: live.size, progress: size ? l.reduce((a, d) => a + d.rec.got, 0) / size : 0 }; }
+function downloadState(priv) { const l = [...live.values()].filter((d) => d.rec.state === 'running'); const size = l.reduce((a, d) => a + d.rec.size, 0); return { active: live.size, fresh: downloadsFile.data.filter((d) => d.fresh && !!d.priv === priv).length, progress: size ? l.reduce((a, d) => a + d.rec.got, 0) / size : 0 }; }
+
+function seenDownloads(priv) { const l = downloadsFile.data.filter((d) => d.fresh && !!d.priv === priv); if (!l.length) return; for (const d of l) d.fresh = false; saveDownloads(); pushAll(); }
 
 // ---- actions --------------------------------------------------------------
 function setSettings(patch) {
@@ -414,12 +416,20 @@ function toggleBookmark(win) {
   bookmarksFile.save(); pushAll(); pageEvent('bookmarks');
 }
 const pruneIcons = () => ctx.history.pruneIcons(bookmarksFile.data.map((b) => siteOf(b.url)));
-async function clearData({ history = false, cookies = false, cache = false, downloads = false }, since = 0) {
-  const s = session.defaultSession;
-  if (history) { ctx.history.clear(since); settings.players = {}; settingsFile.save(); pruneIcons(); for (const w of wins) w.closed = []; }
-  if (cookies) { await s.clearStorageData(); await s.clearAuthCache(); }
-  if (cache) { await s.clearCache(); await s.clearCodeCaches({}); await s.clearHostResolverCache(); }
-  if (downloads) { downloadsFile.data = downloadsFile.data.filter((d) => live.has(d.id)); saveDownloads(); }
+async function clearData({ history = false, cookies = false, cache = false, downloads = false }, since = 0, until = Infinity) {
+  const s = session.defaultSession, all = !since && until === Infinity; until = Math.min(until, Number.MAX_SAFE_INTEGER);
+  const origins = all ? [] : ctx.history.origins(since, until); // read before the history goes
+  if (history) { ctx.history.clear(since, until); if (all) { settings.players = {}; settingsFile.save(); } pruneIcons(); for (const w of wins) w.closed = []; }
+  if (all) {
+    if (cookies) { await s.clearStorageData(); await s.clearAuthCache(); ctx.history.forgetCookies(); }
+    if (cache) { await s.clearCache(); await s.clearCodeCaches({}); await s.clearHostResolverCache(); }
+  } else {
+    // shortcut: the engine cannot clear files by date, so files of the sites opened in that time go; shared files from other servers stay until everything is cleared
+    if (cookies) { const young = ctx.history.cookies(since, until); for (const c of await s.cookies.get({})) if (young.has(cookieId(c))) await s.cookies.remove(`http${c.secure ? 's' : ''}://${c.domain.replace(/^\./, '')}${c.path}`, c.name).catch(() => {}); await s.cookies.flushStore(); }
+    const dataTypes = [...(cookies ? ['localStorage', 'indexedDB', 'fileSystems', 'serviceWorkers', 'backgroundFetch'] : []), ...(cache ? ['cache'] : [])];
+    if (origins.length && dataTypes.length) await s.clearData({ dataTypes, origins });
+  }
+  if (downloads) { downloadsFile.data = downloadsFile.data.filter((d) => live.has(d.id) || d.at < since || d.at > until); saveDownloads(); }
 }
 async function burn(win) {
   if (!await win.ask({ icon: 'fire', danger: true, title: 'Burn this session?', text: 'This closes every tab, signs you out everywhere, erases history, cookies and cache, and gets a new hidden IP. Bookmarks, passwords and extensions stay. It cannot be undone.', yes: 'Burn it' })) return;
@@ -754,7 +764,7 @@ const pages = {
   wallpaper: async (w) => { const r = await dialog.showOpenDialog(w.bw, { filters: [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'] }], properties: ['openFile'] }); if (r.canceled) return false; await fs.promises.copyFile(r.filePaths[0], path.join(DATA, 'wallpaper')); setSettings({ wallpaper: 'custom' }); return true; },
   restart: () => { app.relaunch(); app.quit(); },
   defaultBrowser: () => shell.openExternal('ms-settings:defaultapps'),
-  clear: async (_w, what) => { const { since, ...rest } = what; await clearData(rest, since || 0); },
+  clear: async (_w, { since = 0, until = Infinity, ...what }) => { if (!(since >= 0 && until >= since)) throw new Error('That time does not work.'); await clearData(what, since, until); },
   home: (w) => {
     const dials = bookmarksFile.data.filter((b) => b.folder === 'dial');
     const seen = new Set([...dials.map((d) => hostOf(d.url)), ...settings.home.hidden.flatMap((h) => [h, `www.${h}`])]);
@@ -772,7 +782,7 @@ const pages = {
   bookmarks: () => bookmarksFile.data,
   bookmarkRemove: (_w, { url, folder }) => { bookmarksFile.data = bookmarksFile.data.filter((b) => !(b.url === url && b.folder === folder)); bookmarksFile.save(); pushAll(); },
   bookmarkEdit: (_w, { url, folder, to }) => { const b = bookmarksFile.data.find((x) => x.url === url && x.folder === folder); if (b && to) { b.title = String(to.title || b.title); b.folder = String(to.folder || b.folder); } bookmarksFile.save(); pushAll(); },
-  downloads: () => downloadsFile.data.map((d) => ({ ...d, live: live.has(d.id), exists: d.state === 'done' ? fs.existsSync(d.file) : undefined })),
+  downloads: (w) => { if (/^vortax:\/\/downloads/.test(w.current?.url)) seenDownloads(w.priv); return downloadsFile.data.map((d) => ({ ...d, live: live.has(d.id), exists: d.state === 'done' ? fs.existsSync(d.file) : undefined })); },
   downloadDo: (_w, { id, act }) => {
     const l = live.get(id), d = downloadsFile.data.find((x) => x.id === id);
     if (l) { if (act === 'pause') l.item.pause(); if (act === 'resume') l.item.resume(); if (act === 'cancel') l.item.cancel(); }
@@ -1027,7 +1037,7 @@ app.whenReady().then(async () => {
   ctx.blocker.load();
   await tor.prepare();
   protocol.handle('vortax', serveUi);
-  setupSession(session.defaultSession);
+  setupSession(session.defaultSession); session.defaultSession.cookies.on('changed', (_e, c, cause, removed) => ctx.history.cookie(c, cause, removed));
   await session.defaultSession.setProxy(proxyConfig()); // nothing loads before this is in place
   await app.setProxy(proxyConfig());
   if (settings.mode === 'tor') tor.start({ country: settings.country, bridges: settings.bridges }).catch((e) => tor.set('error', 0, e.message)); else { checkExit(); setTimeout(refreshFilters, 20000); }
@@ -1049,4 +1059,4 @@ app.whenReady().then(async () => {
   setInterval(refreshFilters, 6 * 3600e3);
   setInterval(() => { if (settings.mode !== 'direct') checkExit(); }, 10 * 60e3); // keep the clock in step when Tor changes exit
 });
-if (!app.isPackaged) global.vortax = { ctx, tor, settings, wins, autoUpdater, setupUpdates, get updateState() { return updateState; }, setSettings, sources, importFrom, resolve, metrics, offerDownloader, downloaderZip, get account() { return account; }, get vault() { return vault; }, fetchText, governor };
+if (!app.isPackaged) global.vortax = { ctx, downloads: () => downloadsFile.data, tor, settings, wins, autoUpdater, setupUpdates, get updateState() { return updateState; }, setSettings, sources, importFrom, resolve, metrics, offerDownloader, downloaderZip, get account() { return account; }, get vault() { return vault; }, fetchText, governor };

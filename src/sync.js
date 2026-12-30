@@ -26,7 +26,7 @@ function merge(base, local, remote, hash, first) {
   return out;
 }
 
-const SAY = { wrong: 'The name or the password is not right.', taken: 'That name is already taken.', name: 'Use letters, digits, dots or an email address, at least 3 characters.', slow: 'Too many tries. Wait a while and try again.', big: 'There is too much to save.', signedout: 'This PC was signed out of your account.', server: 'The account server has a problem. Try again later.' };
+const SAY = { wrong: 'The username or the password is not right.', taken: 'That username is already taken.', name: 'Use letters, digits, dots or an email address, at least 3 characters.', slow: 'Too many tries. Wait a while and try again.', big: 'There is too much to save.', signedout: 'This PC was signed out of your account.', server: 'The account server has a problem. Try again later.' };
 class Account {
   // parts: { name: { read(): Map, apply(Map): void|Promise, plain?(value), keep?: true } }. keep: things removed elsewhere stay on this PC.
   constructor({ file, safe, send, parts, changed = () => {}, pc = '' }) { Object.assign(this, { file, safe, send, parts, changed, pc }); this.state = null; this.busy = null; this.error = ''; this.need = ''; if (fs.existsSync(file)) try { this.state = JSON.parse(safe.decryptString(fs.readFileSync(file))); } catch { this.error = 'Sign in again: the account file on this PC cannot be opened.'; } }

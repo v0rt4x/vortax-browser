@@ -46,6 +46,22 @@ export async function settings(kit) {
   const address = el('input', { type: 'text', value: s.engineUrl, placeholder: 'https://example.com/search?q=%s', ariaLabel: 'Search address', style: 'width:290px' });
   const site = el('input', { type: 'text', placeholder: 'example.com, or * for every website', ariaLabel: 'Website', style: 'width:290px' }), code = el('textarea', { placeholder: 'header { display: none !important }', spellcheck: false, ariaLabel: 'CSS' });
   const clear = { history: true, cookies: true, cache: true };
+  const HOUR = 36e5, SPANS = [[HOUR, 'Last hour'], [4 * HOUR, 'Last 4 hours'], [24 * HOUR, 'Last 24 hours'], [7 * 24 * HOUR, 'Last 7 days'], [28 * 24 * HOUR, 'Last 4 weeks'], [0, 'All time'], ['dates', 'Choose dates...']];
+  const clearing = () => {
+    let span = HOUR; const go = button('Clear now', erase, 'bad'), calm = () => { go.sure = false; go.textContent = 'Clear now'; };
+    const local = (t) => new Date(t - new Date(t).getTimezoneOffset() * 6e4).toISOString().slice(0, 16), when = (t, name) => el('input', { type: 'datetime-local', value: local(t), max: local(Date.now() + 24 * HOUR), ariaLabel: name, oninput: calm });
+    const from = when(Date.now() - 24 * HOUR, 'From'), to = when(Date.now(), 'To'), dates = line('From and to', null, el('span', { className: 'acts' }, from, to)); dates.hidden = true;
+    const note = el('small', {}), tell = () => { note.textContent = span === 0 ? 'Signs you out everywhere.' : 'Cookies and sign-ins made in that time go. Files and stored data go for the sites you opened then, so some of them may ask you to sign in again.'; }; tell();
+    async function erase() {
+      const chosen = span === 'dates' ? { since: Date.parse(from.value), until: Date.parse(to.value) + 59999 } : { since: span && Date.now() - span };
+      if (span === 'dates' && !(chosen.since < chosen.until)) return toast('Choose a start that is before the end.');
+      if (!Object.values(clear).some(Boolean)) return toast('Choose what to clear first.');
+      if (!go.sure) { go.sure = true; go.textContent = 'Click again to erase'; return; }
+      go.disabled = true; try { await call('clear', { ...clear, ...chosen }); toast(`Cleared: ${span === 'dates' ? 'the dates you chose' : SPANS.find(([v]) => v === span)[1].toLowerCase()}`); } catch { toast('That did not work. Try again.'); } go.disabled = false; calm();
+    }
+    return [line('Time', null, list(span, SPANS, (v) => { span = v; dates.hidden = v !== 'dates'; tell(); calm(); })), dates,
+      el('div', { className: 'chips' }, [['history', 'History'], ['cookies', 'Cookies and sign-ins'], ['cache', 'Cached files'], ['downloads', 'Download list']].map(([k, t]) => el('button', { className: clear[k] ? 'on' : '', ariaPressed: String(!!clear[k]), onclick: (e) => { clear[k] = !clear[k]; e.target.className = clear[k] ? 'on' : ''; e.target.ariaPressed = String(clear[k]); calm(); } }, t))), el('div', { className: 'row' }, note, go)];
+  };
 
   const loud = async (n) => { const x = { ...s, sounds: true, soundVolume: s.soundVolume || 50 }; play(n, x); };
   const choose = async (n) => {
@@ -99,8 +115,8 @@ export async function settings(kit) {
       line('Filter lists', d.filters ? `Updated ${new Date(d.filters).toLocaleString()}` : 'Using the lists that came with VORTAX. They update by themselves every day.', button('Update now', async (e) => { e.target.disabled = true; e.target.textContent = 'Updating...'; const r = await call('updateFilters'); toast(r.error ? `Could not update: ${r.error}` : 'Filter lists are up to date'); again(); })),
       s.adblockOff.length > 0 && line('Ads allowed on', null, el('div', { className: 'chips' }, s.adblockOff.map((h) => el('button', { className: 'on', title: 'Block ads here again', onclick: () => set({ adblockOff: s.adblockOff.filter((x) => x !== h) }, true) }, `${h}  ×`))))])]],
     privacy: ['lock', 'Privacy', () => [
-      box('Privacy', [sw('httpsFirst', 'Always use encrypted connections', 'Warns before opening a site that has no encryption.'), sw('forgetOnExit', 'Forget everything when I close VORTAX', 'Erases history, cookies and tabs. You will be signed out each time.'), line('Passwords', 'Saved on this computer only.', button('Open', () => { location.href = 'vortax://passwords/'; }))]),
-      box('Clear browsing data', [el('div', { className: 'chips' }, [['history', 'History'], ['cookies', 'Cookies and sign-ins'], ['cache', 'Cached files'], ['downloads', 'Download list']].map(([k, t]) => el('button', { className: clear[k] ? 'on' : '', onclick: (e) => { clear[k] = !clear[k]; e.target.className = clear[k] ? 'on' : ''; } }, t)), button('Clear now', async (e) => { const b = e.target; if (!b.sure) { b.sure = true; b.textContent = 'Click again to erase'; return; } await call('clear', clear); toast('Cleared'); b.sure = false; b.textContent = 'Clear now'; }, 'bad'))]),
+      box('Privacy', [sw('httpsFirst', 'Always use encrypted connections', 'Warns before opening a site that has no encryption.'), sw('forgetOnExit', 'Forget everything when I close VORTAX', 'Erases history, cookies and tabs. You will be signed out each time.'), line('Passwords', 'Saved on this PC, and in your VORTAX account when you are signed in.', button('Open', () => { location.href = 'vortax://passwords/'; }))]),
+      box('Clear browsing data', clearing()),
       box('Site permissions', d.permissions.map((p) => line(p.origin, `${p.name}: ${p.allow ? 'allowed' : 'blocked'}`, button('Forget', () => call('forgetPermission', p).then(again)))))]],
     sites: ['globe', 'Websites', () => [
       box('Reading', [pick('pageZoom', 'Page zoom', 'Used on every website you have not zoomed yourself.', [0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2].map((v) => [v, `${Math.round(v * 100)}%`])), pick('fontSize', 'Text size', 'For websites that leave the size to you.', [[14, 'Small'], [16, 'Normal'], [18, 'Large'], [22, 'Very large']]), pick('minFont', 'Smallest text allowed', null, [[0, 'Off'], [10, '10'], [12, '12'], [14, '14'], [16, '16']]), pick('fontFamily', 'Font', 'For websites that leave the font to you.', [['', 'Automatic'], ...['Segoe UI', 'Bahnschrift', 'Verdana', 'Georgia', 'Calibri', 'Arial', 'Times New Roman', 'Comic Sans MS'].map((f) => [f, f])]), line('Good to know', 'Text size and font change in tabs you open from now on.')]),

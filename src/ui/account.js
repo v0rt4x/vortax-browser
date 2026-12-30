@@ -14,10 +14,10 @@ export async function accountPage(kit) {
 
   if (!a.offered) return frame('Account', el('p', { className: 'empty' }, 'Accounts are not available in this version yet.'));
   if (!a.name) {
-    const name = field('Name or email', 'text', { value: typed, oninput: (e) => { typed = e.target.value; } }), pass = field(mode === 'login' ? 'Password' : 'New password'), twice = field('The same again'), code = field('Recovery code', 'text'), said = wrong(), go = el('button', { className: 'btn main' }, { login: 'Sign in', join: 'Create account', lost: 'Set new password' }[mode]);
+    const name = field('Username or email', 'text', { value: typed, oninput: (e) => { typed = e.target.value; } }), pass = field(mode === 'login' ? 'Password' : 'New password'), twice = field('The same again'), code = field('Recovery code', 'text'), said = wrong(), go = el('button', { className: 'btn main' }, { login: 'Sign in', join: 'Create account', lost: 'Set new password' }[mode]);
     const tab = (m, t) => el('button', { type: 'button', className: mode === m ? 'on' : '', onclick: () => { mode = m; again(); } }, t);
     if (a.error) said.textContent = a.error;
-    const main = frame('Account', el('div', { className: 'join' }, el('img', { src: '/logo.png', alt: '', width: 74, height: 74 }), el('h2', {}, { login: 'Welcome back', join: 'Create your account', lost: 'Get back in' }[mode]), el('p', {}, mode === 'lost' ? 'Type the recovery code you wrote down and choose a new password.' : 'Your passwords, bookmarks and settings, back after a reinstall or on another PC.'),
+    const main = frame('Account', el('div', { className: 'join' }, el('img', { src: '/logo.png', alt: '', width: 74, height: 74 }), el('h2', {}, { login: 'Welcome back', join: 'Create your account', lost: 'Get back in' }[mode]), el('p', {}, mode === 'lost' ? 'Type the recovery code you wrote down and choose a new password.' : mode === 'join' ? 'One account for all your PCs. Sign in on any of them and your passwords, bookmarks, history, settings and extensions are there.' : 'Sign in on any PC and everything in your account comes to it.'),
       el('div', { className: 'seg' }, tab('login', 'Sign in'), tab('join', 'Create account')),
       el('form', { onsubmit: async (e) => {
         e.preventDefault(); if (mode !== 'login' && pass.value !== twice.value) { said.textContent = 'The two passwords are not the same.'; return; }
@@ -25,7 +25,7 @@ export async function accountPage(kit) {
         const r = await send(said, go, () => call({ login: 'accountLogin', join: 'accountJoin', lost: 'accountRecover' }[mode], { name: name.value, pass: pass.value, code: code.value })); codeShown = false;
         if (r?.code) showCode(r.code); else if (r) { toast('Signed in'); again(); }
       } }, name, mode === 'lost' && code, pass, mode !== 'login' && twice, go, said, mode === 'login' && el('button', { type: 'button', className: 'plain', onclick: () => { mode = 'lost'; again(); } }, 'I forgot my password')),
-      el('p', { className: 'lockline' }, el('span', { html: icon('lock', 15) }), 'Locked on this PC. The server cannot read it.')));
+      el('p', { className: 'lockline' }, el('span', { html: icon('lock', 15) }), 'Saved online, not just on this PC. Only you can open it.')));
     main.parentNode.classList.add('hall'); main.parentNode.prepend(el('div', { className: 'swirl', ariaHidden: 'true' }, el('i'), el('i'), el('i'))); return main;
   }
 
