@@ -1,3 +1,57 @@
+; Closing VORTAX before an install or update. The standard check stops everything whose path only begins with the install folder,
+; and that includes "VORTAX Downloader" next to it. Here the folder has to match whole.
+!include "getProcessInfo.nsh"
+Var pid
+!macro ownProcesses _DO
+  nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "function own { @(Get-CimInstance Win32_Process | ? {$$_.Path -and $$_.Path.StartsWith('$INSTDIR\', 'CurrentCultureIgnoreCase')}) }; ${_DO}"`
+  Pop $R0
+!macroend
+!macro customCheckAppRunning
+  !insertmacro IS_POWERSHELL_AVAILABLE
+  ${if} $IsPowerShellAvailable != 0
+    !insertmacro _CHECK_APP_RUNNING ; this way goes by the exact program name
+  ${else}
+    ${if} ${isUpdated}
+      Sleep 1300 ; time to close by itself
+    ${endIf}
+    !insertmacro ownProcesses "if (own) { exit 0 } else { exit 1 }"
+    ${if} $R0 == 0
+      ${ifNot} ${isUpdated}
+        MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(appRunning)" /SD IDOK IDOK vxStop
+        Quit
+      ${endIf}
+      vxStop:
+      DetailPrint "$(appClosing)"
+      !insertmacro ownProcesses "foreach ($$i in 1..12) { $$p = own; if (!$$p) { exit 0 }; $$p | % { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 400 }; exit 1"
+      ${if} $R0 != 0
+        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDRETRY vxStop
+        Quit
+      ${endIf}
+      Sleep 300
+    ${endIf}
+  ${endIf}
+!macroend
+
+; The uninstaller of VORTAX 1.3.1 and older still closes the Downloader, so it is started again if it was running.
+!macro customInit
+  Var /GLOBAL dlWas
+  ${nsProcess::FindProcess} "VORTAX Downloader.exe" $dlWas
+!macroend
+!macro dlAgain
+  ${if} $dlWas == 0
+    ${nsProcess::FindProcess} "VORTAX Downloader.exe" $0
+    ${if} $0 != 0
+      ReadRegStr $1 HKLM "Software\${DL_GUID}" InstallLocation
+      ${if} $1 == ""
+        ReadRegStr $1 HKCU "Software\${DL_GUID}" InstallLocation
+      ${endif}
+      ${if} ${FileExists} "$1\VORTAX Downloader.exe"
+        ${StdUtils.ExecShellAsUser} $2 "$1\VORTAX Downloader.exe" "open" "--hidden"
+      ${endif}
+    ${endif}
+  ${endif}
+!macroend
+
 ; VORTAX Downloader: a ticked box on its own page. It is fetched while installing, so this installer stays small and nobody who says no gets it.
 !macro customPageAfterChangeDir
   !include nsDialogs.nsh
@@ -81,6 +135,7 @@
   WriteRegStr SHCTX "Software\RegisteredApplications" "VORTAX" "Software\Clients\StartMenuInternet\VORTAX\Capabilities"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   !insertmacro dlInstall
+  !insertmacro dlAgain
 !macroend
 !macro customUnInstall
   ${ifNot} ${isUpdated}
